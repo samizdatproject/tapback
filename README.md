@@ -8,6 +8,8 @@ TapBack shows the Telegram chats you pick, one card at a time, on the G2 display
 
 Built for the [Heads Up: Even Realities hackathon](https://dorahacks.io/hackathon/even-realities/detail) (Nov 23–29, 2026), track 01 · Messaging & News.
 
+🏅 **Semifinalist**: one of the projects picked for the final pitch round at Demo Day (Dec 3, 2026), out of 400+ builds from about 700 hackers.
+
 **▶ [Watch the demo video](https://samizdatproject.github.io/tapback/tapback-demo.mp4)** (1 min 54 s, captions only; file: [`docs/tapback-demo.mp4`](docs/tapback-demo.mp4)). Recorded in one take: the Even Hub simulator on the left, Telegram Desktop on the same real account on the right, with demo chats.
 
 ## On the glasses
