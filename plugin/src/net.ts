@@ -294,10 +294,10 @@ export class HttpError extends Error {
 async function request<T>(
   base: string,
   path: string,
-  opts: { method?: string; token?: string; body?: unknown } = {},
+  opts: { method?: string; token?: string; body?: unknown; timeoutMs?: number } = {},
 ): Promise<T> {
   const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), 8000)
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 8000)
   const headers: Record<string, string> = {}
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`
@@ -336,9 +336,21 @@ export const api = {
   /** 400 with a human `detail` when the server rejects a value. */
   putSettings: (base: string, token: string, settings: Settings) =>
     request<{ ok: boolean } & Settings>(base, '/settings', { method: 'PUT', token, body: settings }),
-  /** Signs the server out of Telegram and wipes its session. */
+  /** Signs the server out of Telegram and wipes its session (hosted: this account's session and data). */
   logout: (base: string, token: string) => request<{ ok: boolean }>(base, '/logout', { method: 'POST', token }),
+  // Hosted sign-in. Telegram round trips can be slow, and a timed-out start still uses one of the
+  // few starts an hour the server allows, so these wait longer than other calls.
+  signinStart: (base: string, phone: string) =>
+    request<{ loginId: string }>(base, '/signin/start', { method: 'POST', body: { phone }, timeoutMs: SIGNIN_TIMEOUT_MS }),
+  signinCode: (base: string, loginId: string, code: string) =>
+    request<SignInResult>(base, '/signin/code', { method: 'POST', body: { loginId, code }, timeoutMs: SIGNIN_TIMEOUT_MS }),
+  signinPassword: (base: string, loginId: string, password: string) =>
+    request<SignInResult>(base, '/signin/password', { method: 'POST', body: { loginId, password }, timeoutMs: SIGNIN_TIMEOUT_MS }),
 }
+
+const SIGNIN_TIMEOUT_MS = 30_000
+/** A device token once signed in, or a request for the two-step verification password. */
+export type SignInResult = { token: string } | { needPassword: true }
 
 // ---- WebSocket ----
 
@@ -352,6 +364,7 @@ export interface LinkHandlers {
 }
 
 const CLOSE_UNPAIRED = 4401
+const PROBE_MS = 5000 // after a wake, an open socket must answer within this or it is replaced
 
 /**
  * One live connection to the backend. Every (re)connect sends `hello`, and the
@@ -362,6 +375,8 @@ export class Link {
   private timer: ReturnType<typeof setTimeout> | null = null
   private attempt = 0
   private online = false
+  private running = false
+  private probe: ReturnType<typeof setTimeout> | null = null
   private gen = 0 // bumps on every socket; stale sockets' events are ignored
 
   constructor(
@@ -371,14 +386,49 @@ export class Link {
   ) {}
 
   start(): void {
-    this.stop()
+    this.close()
+    this.running = true
     this.open()
   }
 
   stop(): void {
+    this.running = false
+    this.close()
+  }
+
+  /**
+   * The app is back (foreground, screen on, network back). After a phone suspend a socket can
+   * look open but be dead, and the next retry can be up to 30 s away: reconnect now if not
+   * connected, or ask for the inbox and reconnect if no answer comes. Uses the same token.
+   */
+  wake(): void {
+    if (!this.running) return
+    if (this.ws?.readyState === WebSocket.OPEN && this.online) {
+      if (this.probe || !this.send({ type: 'open_inbox' })) return
+      const gen = this.gen
+      this.probe = setTimeout(() => {
+        this.probe = null
+        if (gen !== this.gen) return
+        console.log('[tapback] no answer after wake, reconnecting')
+        this.reconnectNow()
+      }, PROBE_MS)
+    } else if (this.timer) {
+      this.reconnectNow()
+    }
+  }
+
+  private reconnectNow(): void {
+    this.close()
+    this.attempt = 0
+    this.open()
+  }
+
+  private close(): void {
     this.gen++
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
+    if (this.probe) clearTimeout(this.probe)
+    this.probe = null
     this.ws?.close()
     this.ws = null
   }
@@ -414,6 +464,8 @@ export class Link {
     }
     ws.onmessage = ev => {
       if (gen !== this.gen) return
+      if (this.probe) clearTimeout(this.probe) // alive
+      this.probe = null
       const msg = parseServerMsg(ev.data)
       if (!msg) return
       // Only a real reply proves the token works; an error-then-close keeps backing off.
@@ -438,6 +490,8 @@ export class Link {
     if (gen !== this.gen) return
     this.gen++
     this.ws = null
+    if (this.probe) clearTimeout(this.probe)
+    this.probe = null
     this.on.status('offline')
     const delay = backoffDelay(this.attempt++)
     console.log(`[tapback] offline, retrying in ${delay} ms`)

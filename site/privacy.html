@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TapBack privacy policy</title><link rel="stylesheet" href="/style.css"></head>
+<body><main>
+<h1>Privacy policy</h1>
+<p class="dim">TapBack, the Even Hub app and its server at tapback.cls9.com. Last updated: 5 December 2026.</p>
+
+<p>TapBack is an unofficial Telegram client for Even G2 smart glasses, made by samizdatproject. It uses the Telegram
+API with its own API ID and is not affiliated with Telegram or Even Realities. This policy says what the TapBack
+server holds, what only passes through it, and how to delete everything.</p>
+
+<h2>Signing in</h2>
+<p>You sign in to Telegram on the phone screen of the TapBack app. Your phone number, the login code Telegram sends
+you and, if you use one, your two-step verification password go to the TapBack server, which passes them to Telegram
+to create the session. They are kept in memory only for the sign-in (at most 5 minutes), and are never written to disk
+or to logs.</p>
+
+<h2>What the server stores</h2>
+<ul>
+<li><b>Your Telegram session</b>, encrypted at rest (AES-256-GCM, with a key derived from a server key kept apart
+from the data). The session lets the server act as your Telegram app. Because the server has to use it, the server's
+operator could technically decrypt it. If you do not accept that, run your own TapBack server instead (see the source code).</li>
+<li><b>A hashed device token</b> for each phone you sign in with, and a hashed form of your Telegram user ID, so
+signing in again replaces your old session instead of creating a second account.</li>
+<li><b>Your TapBack settings</b>: the IDs of the chats you picked, your VIP names, your urgent words, quiet hours,
+your translation language, mutes and snoozes.</li>
+<li><b>Counts of the reply suggestions you pick</b> per chat (for example "On my way" chosen 3 times), so your
+favourites come first. Never the text of what you or others write.</li>
+</ul>
+
+<h2>What passes through but is not stored</h2>
+<ul>
+<li><b>Messages.</b> To show a card, the server reads the newest messages of a chat you picked (or, if you turn on
+breakthrough, a VIP chat or a group that mentions you) and sends them to your glasses. Message text stays in memory
+and is never written to disk or logs.</li>
+<li><b>Replies</b> you send go from your glasses to Telegram through the server.</li>
+<li><b>Translation</b> uses Telegram's own translation: the server sends Telegram the message IDs, and Telegram
+translates on its own servers.</li>
+</ul>
+
+<h2>What TapBack does not do</h2>
+<ul>
+<li>No AI service reads your messages. Reply suggestions come from fixed published rules.</li>
+<li>No analytics, no advertising, no tracking, no selling or sharing of data.</li>
+<li>No audio: dictation is not available on the TapBack server, and the hosted app does not use a microphone.</li>
+<li>No location, contacts, camera or photos.</li>
+<li>No "ghost mode": opening a card marks it read, as Telegram's rules require. Telegram's sponsored messages are
+shown where Telegram returns them.</li>
+</ul>
+
+<h2>Permissions</h2>
+<p>The app asks for one permission, <b>network</b>, and uses it only to reach tapback.cls9.com over HTTPS and secure
+WebSocket.</p>
+
+<h2>Who else is involved</h2>
+<ul>
+<li><b>Telegram</b>, which runs the messaging service and its translation.</li>
+<li><b>The hosting provider</b> of the server that runs tapback.cls9.com.</li>
+<li><b>Even Realities</b>, whose app hosts TapBack on your phone and glasses, under its own privacy policy.</li>
+</ul>
+
+<h2>Deleting your data</h2>
+<p>On the phone screen, <b>Log out &amp; delete my data</b> ends the Telegram session and deletes your session,
+settings and devices from the server right away. You can also end the session from Telegram (Settings &gt; Devices);
+the server then deletes your account the next time it tries to use the session, or right away if you email us. Uninstalling the app alone does not end the session.</p>
+
+<h2>Security</h2>
+<p>All traffic uses HTTPS. Sign-in attempts are rate limited. Logs contain no message text, phone numbers, codes or
+passwords. The server's code is open source.</p>
+
+<h2>Age</h2>
+<p>TapBack is for people who meet Telegram's minimum age in their country.</p>
+
+<h2>Changes and contact</h2>
+<p>If this policy changes, the date above changes and the new version is posted here. Questions or deletion requests:
+<a href="mailto:samizdatproject@proton.me">samizdatproject@proton.me</a>.</p>
+<footer><a href="/">TapBack</a> · <a href="https://github.com/samizdatproject/tapback">Source code</a></footer>
+</main></body></html>

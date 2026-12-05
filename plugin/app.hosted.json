@@ -1,0 +1,17 @@
+{
+  "package_id": "io.github.samizdatproject.tapback",
+  "edition": "202601",
+  "name": "TapBack",
+  "version": "0.3.0",
+  "min_app_version": "2.2.10",
+  "min_sdk_version": "0.0.16",
+  "entrypoint": "index.html",
+  "permissions": [
+    {
+      "name": "network",
+      "desc": "Talks only to the TapBack server at tapback.cls9.com, run by samizdatproject: your Telegram sign-in, the chats you picked, and the replies you send. Your Telegram session is stored there encrypted; message text is never stored.",
+      "whitelist": ["https://tapback.cls9.com", "wss://tapback.cls9.com"]
+    }
+  ],
+  "supported_languages": ["en"]
+}

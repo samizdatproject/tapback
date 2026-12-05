@@ -76,6 +76,16 @@ export const INTRO_TEXT = [
   'Double-tap to exit',
 ].join('\n')
 
+/** Intro for the hosted build: there is no backend to start, only a sign-in on the phone. */
+export const INTRO_TEXT_HOSTED = [
+  'TapBack',
+  'Unofficial Telegram client · uses the Telegram API',
+  '',
+  'Open TapBack on your phone and sign in to Telegram.',
+  '',
+  'Double-tap to exit',
+].join('\n')
+
 export const EMPTY_TEXT = 'No chats picked yet. Pick them on your phone screen.'
 export const CONNECTING_TEXT = 'Connecting to your TapBack server…'
 

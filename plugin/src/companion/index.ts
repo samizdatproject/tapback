@@ -1,6 +1,7 @@
 import { HttpError, type Chat, type ChatKind } from '../net'
 import type { State, Store } from '../state'
 import { el, message } from './dom'
+import { stepText, submitStep, type SignInApi, type SignInStep } from './signin'
 import { triageSection, type TriageActions } from './triage'
 import './style.css'
 
@@ -11,6 +12,33 @@ export interface CompanionActions extends TriageActions {
   logout(): Promise<void>
   loadChats(): Promise<Chat[]>
   savePicked(chatIds: string[]): Promise<void>
+  /** Hosted build only: Telegram sign-in, and what to do with the device token it ends with. */
+  signin?: SignInApi & { done(token: string): Promise<void> }
+}
+
+/** Phone-screen privacy summary. Hosted: the session lives on the TapBack server, not the user's own. */
+export function privacyLines(hosted: string | null): string[] {
+  const common = [
+    'TapBack is an unofficial Telegram client. It uses the Telegram API.',
+    'Only chats you pick reach the glasses, plus breakthrough chats if you turn that on. Opening a card marks it read.',
+    'Reply suggestions come from fixed rules. No message is sent to any AI service.',
+  ]
+  if (hosted) {
+    const host = new URL(hosted).host
+    return [
+      ...common,
+      `Your Telegram session is stored encrypted on the TapBack server at ${host}, run by samizdatproject.`,
+      'Message text is never stored. No AI reads your messages. Translation is done by Telegram itself.',
+      'Sponsored messages in channels are shown as Telegram requires.',
+      'Log out & delete my data ends the Telegram session and deletes everything TapBack kept for you.',
+    ]
+  }
+  return [
+    ...common,
+    "Dictation audio goes only to your own server's speech-to-text.",
+    'Sponsored messages in channels are shown as Telegram requires.',
+    'Your server keeps no message text; the Telegram session is stored encrypted.',
+  ]
 }
 
 const GROUPS: { kind: ChatKind; label: string }[] = [
@@ -21,8 +49,11 @@ const GROUPS: { kind: ChatKind; label: string }[] = [
 
 const LINK_LABEL = { online: 'Online', connecting: 'Connecting…', offline: 'Offline · retrying' }
 
-/** The phone screen: pairing, chat picker, status. Chat titles only ever go in via textContent. */
-export function mountCompanion(root: HTMLElement, store: Store, actions: CompanionActions): void {
+/**
+ * The phone screen: pairing (hosted: Telegram sign-in), chat picker, status. Chat titles only
+ * ever go in via textContent. `hosted` is the hosted server's URL, or null in the self-host build.
+ */
+export function mountCompanion(root: HTMLElement, store: Store, actions: CompanionActions, hosted: string | null = null): void {
   const status = el('p', { className: 'status', role: 'status' })
   const chip = el('span', { className: 'chip' })
 
@@ -56,13 +87,57 @@ export function mountCompanion(root: HTMLElement, store: Store, actions: Compani
     pairButton,
   )
 
+  // Sign-in form (hosted). The inputs are plain fields whose values only go to the server.
+  let step: SignInStep = { step: 'phone' }
+  const phoneInput = el('input', { type: 'tel', id: 'phone', autocomplete: 'tel', placeholder: '+44 7700 900123' })
+  const loginCodeInput = el('input', {
+    type: 'text',
+    id: 'login-code',
+    inputMode: 'numeric',
+    autocomplete: 'one-time-code',
+    maxLength: 8,
+  })
+  const passwordInput = el('input', { type: 'password', id: 'password', autocomplete: 'current-password' })
+  const fields = {
+    phone: el('div', {}, el('label', { htmlFor: 'phone' }, 'Phone number'), phoneInput),
+    code: el('div', {}, el('label', { htmlFor: 'login-code' }, 'Login code'), loginCodeInput),
+    password: el('div', {}, el('label', { htmlFor: 'password' }, 'Two-step verification password'), passwordInput),
+  }
+  const signInHint = el('p', { className: 'hint' })
+  const signInButton = el('button', { type: 'submit', className: 'primary' })
+  const restartButton = el('button', { type: 'button' }, 'Start again')
+  const signInForm = el(
+    'form',
+    { className: 'card' },
+    el('h2', {}, 'Sign in with Telegram'),
+    signInHint,
+    fields.phone,
+    fields.code,
+    fields.password,
+    el('div', { className: 'row start' }, signInButton, restartButton),
+  )
+  function showStep(next: SignInStep): void {
+    step = next
+    const text = stepText(step)
+    signInHint.textContent = text.hint
+    signInButton.textContent = text.button
+    fields.phone.hidden = step.step !== 'phone'
+    fields.code.hidden = step.step !== 'code'
+    fields.password.hidden = step.step !== 'password'
+    restartButton.hidden = step.step === 'phone'
+    loginCodeInput.value = ''
+    passwordInput.value = ''
+  }
+  showStep(step)
+
   // Paired view
   const pairedWith = el('p', { className: 'hint' })
   const chatList = el('div', { className: 'chats' })
   const reloadButton = el('button', { type: 'button' }, 'Reload')
   const saveButton = el('button', { type: 'button', className: 'primary' }, 'Save')
   const unpairButton = el('button', { type: 'button', className: 'danger' }, 'Unpair')
-  const logoutButton = el('button', { type: 'button', className: 'danger' }, 'Log out & wipe')
+  const LOGOUT_LABEL = hosted ? 'Log out & delete my data' : 'Log out & wipe'
+  const logoutButton = el('button', { type: 'button', className: 'danger' }, LOGOUT_LABEL)
   const logoutHint = el('p', { className: 'hint', hidden: true })
   const pickCard = el(
     'section',
@@ -86,19 +161,13 @@ export function mountCompanion(root: HTMLElement, store: Store, actions: Compani
     'section',
     { className: 'card' },
     el('h2', {}, 'Privacy'),
-    el(
-      'ul',
-      { className: 'privacy' },
-      ...[
-        'TapBack is an unofficial Telegram client. It uses the Telegram API.',
-        'Only chats you pick reach the glasses, plus breakthrough chats if you turn that on. Opening a card marks it read.',
-        'Reply suggestions come from fixed rules. No message is sent to any AI service.',
-        "Dictation audio goes only to your own server's speech-to-text.",
-        'Sponsored messages in channels are shown as Telegram requires.',
-        'Your server keeps no message text; the Telegram session is stored encrypted.',
-      ].map(line => el('li', {}, line)),
-    ),
+    el('ul', { className: 'privacy' }, ...privacyLines(hosted).map(line => el('li', {}, line))),
   )
+  if (hosted) {
+    const policy = el('a', { href: `${hosted}/privacy`, target: '_blank', rel: 'noopener' }, 'Privacy policy')
+    privacy.append(el('p', { className: 'hint' }, policy))
+    unpairButton.hidden = true // the account lives on the server; logging out is how to leave
+  }
 
   root.replaceChildren(
     el(
@@ -113,6 +182,7 @@ export function mountCompanion(root: HTMLElement, store: Store, actions: Compani
       el('p', { className: 'legal' }, 'Unofficial Telegram client · uses the Telegram API'),
       status,
       pairForm,
+      signInForm,
       pairedView,
       privacy,
     ),
@@ -185,6 +255,29 @@ export function mountCompanion(root: HTMLElement, store: Store, actions: Compani
     })
   })
 
+  signInForm.addEventListener('submit', ev => {
+    ev.preventDefault()
+    const signin = actions.signin
+    if (!signin) return
+    const input = step.step === 'phone' ? phoneInput : step.step === 'code' ? loginCodeInput : passwordInput
+    void busy(signInButton, async () => {
+      say(step.step === 'phone' ? 'Asking Telegram for a code…' : 'Signing in…')
+      const out = await submitStep(step, input.value, signin)
+      if (out.token) {
+        phoneInput.value = ''
+        showStep({ step: 'phone' })
+        await signin.done(out.token)
+        return
+      }
+      if (out.next !== step) showStep(out.next)
+      say(out.error ?? (out.next.step === 'password' ? 'Two-step verification is on.' : 'Code sent.'))
+    })
+  })
+  restartButton.addEventListener('click', () => {
+    showStep({ step: 'phone' })
+    say('')
+  })
+
   reloadButton.addEventListener('click', () => void busy(reloadButton, loadChats))
 
   saveButton.addEventListener('click', () =>
@@ -203,11 +296,13 @@ export function mountCompanion(root: HTMLElement, store: Store, actions: Compani
     if (armed) clearTimeout(armed)
     armed = null
     logoutHint.hidden = true
-    logoutButton.textContent = 'Log out & wipe'
+    logoutButton.textContent = LOGOUT_LABEL
   }
   logoutButton.addEventListener('click', () => {
     if (!armed) {
-      logoutHint.textContent = 'This signs TapBack out of Telegram on the server and deletes the session. Tap again to confirm'
+      logoutHint.textContent = hosted
+        ? 'This signs TapBack out of Telegram and deletes your session, picks and settings from the server. Tap again to confirm'
+        : 'This signs TapBack out of Telegram on the server and deletes the session. Tap again to confirm'
       logoutHint.hidden = false
       logoutButton.textContent = 'Tap again to confirm'
       armed = setTimeout(disarm, 5000)
@@ -225,13 +320,14 @@ export function mountCompanion(root: HTMLElement, store: Store, actions: Compani
   let shownBase = ''
   function render(state: State): void {
     const paired = state.token !== null
-    pairForm.hidden = paired
+    pairForm.hidden = paired || hosted !== null
+    signInForm.hidden = paired || hosted === null
     pairedView.hidden = !paired
     chip.hidden = !paired
     chip.textContent = LINK_LABEL[state.link]
     chip.className = `chip chip-${state.link}`
     status.textContent = state.notice
-    pairedWith.textContent = `Paired with ${state.base}`
+    pairedWith.textContent = hosted ? `Signed in to Telegram through ${new URL(hosted).host}` : `Paired with ${state.base}`
     if (state.base !== shownBase) baseInput.value = shownBase = state.base
     // Load on pairing, and again once the server is back if that failed.
     const retry = state.link === 'online' && wasOnline === false && chats === 'failed'

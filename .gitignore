@@ -26,3 +26,4 @@ dist/
 *.wav
 
 .DS_Store
+plugin/tapback-hosted.ehpk

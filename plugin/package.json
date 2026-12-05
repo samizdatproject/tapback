@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "preview": "vite preview",
-    "pack": "npm run build && evenhub pack app.json dist -o tapback.ehpk"
+    "pack": "npm run build && evenhub pack app.json dist -o tapback.ehpk",
+    "pack:hosted": "tsc --noEmit && VITE_TAPBACK_HOSTED_URL=https://tapback.cls9.com vite build && evenhub pack app.hosted.json dist -o tapback-hosted.ehpk --sdk-ver 0.0.16"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "0.0.16"

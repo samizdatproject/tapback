@@ -143,6 +143,55 @@ describe('Link and a revoked device', () => {
     expect(FakeSocket.last).toBe(first) // no reconnect
   })
 
+  it('wake after a suspend: reconnects at once instead of waiting out the backoff, with the same token', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const link = new Link('ws://x/ws', 'tok', { message: () => {}, status: () => {}, unpaired: () => {} })
+    link.start()
+    for (let i = 0; i < 4; i++) FakeSocket.last.onclose?.({ code: 1006 }) // backoff now 16 s
+    const waiting = FakeSocket.last
+    link.wake()
+    const fresh = FakeSocket.last
+    expect(fresh).not.toBe(waiting)
+    fresh.readyState = 1
+    fresh.onopen?.()
+    expect(fresh.sent).toEqual([JSON.stringify({ type: 'hello', token: 'tok' })])
+    link.stop()
+  })
+
+  it('wake with a socket that looks open: probes it, and replaces it if nothing answers', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const link = new Link('ws://x/ws', 'tok', { message: () => {}, status: () => {}, unpaired: () => {} })
+    link.start()
+    const ws = FakeSocket.last
+    ws.readyState = 1
+    ws.onopen?.()
+    ws.onmessage?.({ data: '{"type":"inbox","chats":[],"totals":{}}' })
+    link.wake()
+    expect(ws.sent.at(-1)).toBe(JSON.stringify({ type: 'open_inbox' }))
+    ws.onmessage?.({ data: '{"type":"inbox","chats":[],"totals":{}}' }) // alive
+    vi.advanceTimersByTime(10_000)
+    expect(FakeSocket.last).toBe(ws)
+    link.wake() // after a suspend: the socket is silently dead
+    vi.advanceTimersByTime(5000)
+    expect(FakeSocket.last).not.toBe(ws)
+    link.stop()
+  })
+
+  it('wake does nothing once stopped', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const link = new Link('ws://x/ws', 'tok', { message: () => {}, status: () => {}, unpaired: () => {} })
+    link.start()
+    FakeSocket.last.onclose?.({ code: 1006 })
+    link.stop()
+    const last = FakeSocket.last
+    link.wake()
+    vi.advanceTimersByTime(60_000)
+    expect(FakeSocket.last).toBe(last)
+  })
+
   it('other closes keep retrying', () => {
     vi.useFakeTimers()
     vi.stubGlobal('WebSocket', FakeSocket)

@@ -22,6 +22,10 @@ describe('buildReplies', () => {
     expect(last.label.endsWith('…')).toBe(true)
   })
 
+  it('leaves Dictate… out when dictation is off (hosted build)', () => {
+    expect(buildReplies(['Yes', 'React: thumbs up'], false).map(r => r.kind)).toEqual(['text', 'reaction'])
+  })
+
   it('still offers dictation with no suggestions', () => {
     expect(buildReplies([])).toEqual([{ kind: 'dictate', label: 'Dictate…' }])
   })

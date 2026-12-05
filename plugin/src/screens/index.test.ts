@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Card, ClientMsg, DigestChannel, InboxChat } from '../net'
 import type { State } from '../state'
-import { Glasses } from '.'
+import { Glasses, type GlassesOptions } from '.'
+import { INTRO_TEXT_HOSTED } from './format'
 import type { Page, ScreenManager } from './manager'
 
 const chat = (id: string, unread: number): InboxChat => ({ id, title: id, kind: 'user', unread })
@@ -26,7 +27,7 @@ const state = (chats: InboxChat[]): State => ({
   notice: '',
 })
 
-function setup(chats = [chat('a', 1), chat('b', 2)]) {
+function setup(chats = [chat('a', 1), chat('b', 2)], opts: GlassesOptions = {}) {
   const pages: Page[] = []
   const texts: [string, string][] = []
   const sent: ClientMsg[] = []
@@ -49,7 +50,7 @@ function setup(chats = [chat('a', 1), chat('b', 2)]) {
     send: m => (sent.push(m), true),
     sendAudio: pcm => (audio.push(pcm), true),
     mic: async on => (micCalls.push(on), true),
-  })
+  }, opts)
   g.render(state(chats))
   return { g, pages, texts, sent, audio, micCalls, page: () => pages[pages.length - 1] }
 }
@@ -524,5 +525,36 @@ describe('Glasses leaving mid-dictation', () => {
     vi.advanceTimersByTime(1000)
     expect(t.page().id).toBe('inbox')
     expect(t.sent.filter(m => m.type === 'open_chat')).toHaveLength(1)
+  })
+})
+
+describe('Glasses in the hosted build', () => {
+  const hosted = { dictation: false, intro: INTRO_TEXT_HOSTED }
+
+  it('signed out, the glasses say to sign in on the phone (never a blank page)', () => {
+    const t = setup([chat('a', 1)], hosted)
+    t.g.render({ ...state([]), token: null })
+    expect(t.page().id).toBe('intro')
+    expect(t.page().texts[0].content).toContain('Open TapBack on your phone and sign in to Telegram')
+    const self = setup([chat('a', 1)])
+    self.g.render({ ...state([]), token: null })
+    expect(self.page().texts[0].content).toContain('Pair on your phone screen')
+  })
+
+  it('has no hold-to-talk and no Dictate… reply', async () => {
+    const t = setup([chat('a', 1)], hosted)
+    t.g.input({ kind: 'LIST_SELECT', index: 0 })
+    t.g.onCard(card('a'))
+    t.g.input({ kind: 'LONG_START' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(t.page().id).toBe('card')
+    t.g.input({ kind: 'CLICK' })
+    expect(t.page().id).toBe('replies')
+    expect(t.page().list?.items).toEqual(['Yes'])
+    t.g.input({ kind: 'LONG_START' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(t.page().id).toBe('replies')
+    expect(t.micCalls).toEqual([])
+    expect(t.sent.some(m => m.type === 'audio_begin')).toBe(false)
   })
 })

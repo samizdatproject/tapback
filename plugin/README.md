@@ -42,6 +42,7 @@ node node_modules/@evenrealities/evenhub-simulator/bin/index.js --automation-por
 | `npm run build` | Type-check, then build to `dist/` |
 | `npm test` | Unit tests (vitest) |
 | `npm run pack` | Build and package `tapback.ehpk` with the Even Hub CLI |
+| `npm run pack:hosted` | Hosted build for `https://tapback.cls9.com` (sign in with Telegram, no dictation, no microphone permission), packaged with `app.hosted.json` as `tapback-hosted.ehpk` |
 
 ## Layout
 
@@ -51,6 +52,7 @@ src/
   bridge.ts          Even bridge + normalise(event) → Input
   net.ts             backend contract: HTTP helpers, WebSocket with backoff reconnect
   storage.ts         token and backend URL (Even App storage + localStorage)
+  hosted.ts          build-time hosted mode (VITE_TAPBACK_HOSTED_URL)
   state.ts           tiny observable store
   screens/
     manager.ts       the only code that creates, rebuilds, or updates glasses pages

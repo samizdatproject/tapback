@@ -120,12 +120,20 @@ def sender_name(msg) -> str:
     return getattr(s, "title", None) or "Someone"
 
 
+class SessionInvalid(SystemExit):
+    """The saved session no longer works (logged out elsewhere, or terminated in Telegram)."""
+
+
 class Telegram:
-    def __init__(self, cfg: config.Config, dialog_limit: int = 200):
+    def __init__(self, cfg: config.Config, dialog_limit: int = 200, *, session: str | None = None,
+                 wipe: Callable[[], None] | None = None):
+        """`session` and `wipe` are for hosted mode: the account's session string, and how to delete
+        its saved copy on logout. Self-host mode reads and wipes the files named in `cfg`."""
         self._cfg = cfg
         self._dialog_limit = dialog_limit
+        self._wipe = wipe or (lambda: session_store.wipe(cfg.session_file, cfg.key_file))
         self.client = TelegramClient(
-            StringSession(session_store.load(cfg.session_file, cfg.key_file)),
+            StringSession(session if session is not None else session_store.load(cfg.session_file, cfg.key_file)),
             cfg.api_id,
             cfg.api_hash,
             # Sleep through short flood waits only; a long one fails fast so the glasses can say so.
@@ -140,7 +148,8 @@ class Telegram:
     async def start(self) -> None:
         await self.client.connect()
         if not await self.client.is_user_authorized():
-            raise SystemExit("The saved session is no longer valid. Run: python -m tapback login")
+            await self.client.disconnect()
+            raise SessionInvalid("The saved session is no longer valid. Run: python -m tapback login")
         self.client.add_event_handler(self._changed, events.NewMessage())
         self.client.add_event_handler(self._changed, events.MessageRead(inbox=True))
         self.client.add_event_handler(self._changed, events.Raw(UpdateDialogUnreadMark))  # marked unread elsewhere
@@ -353,6 +362,6 @@ class Telegram:
         try:
             return bool(await self.client.log_out())
         finally:
-            session_store.wipe(self._cfg.session_file, self._cfg.key_file)
+            self._wipe()
             if self.client.is_connected():
                 await self.client.disconnect()

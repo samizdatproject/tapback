@@ -65,6 +65,12 @@ export interface GlassesIO {
   mic(on: boolean): Promise<boolean>
 }
 
+/** Build options: the hosted build has no dictation and its own intro text. */
+export interface GlassesOptions {
+  dictation?: boolean
+  intro?: string
+}
+
 type Pending = { for: 'open_chat' | 'digest_open'; chatId: string; title: string; timer: ReturnType<typeof setTimeout> }
 
 /** The glasses state machine: maps app state, inputs and server replies to pages. */
@@ -93,10 +99,17 @@ export class Glasses {
   private lastDoubleAt = -Infinity
   private delay: ReturnType<typeof setTimeout> | null = null
 
+  private readonly dictation: boolean
+  private readonly intro: string | undefined
+
   constructor(
     private readonly screens: ScreenManager,
     private readonly io: GlassesIO,
-  ) {}
+    opts: GlassesOptions = {},
+  ) {
+    this.dictation = opts.dictation ?? true
+    this.intro = opts.intro
+  }
 
   private send(msg: ClientMsg): boolean {
     return this.io.send(msg)
@@ -110,7 +123,7 @@ export class Glasses {
     this.state = state
     if (!state.token) {
       this.reset()
-      if (this.screens.pageId !== 'intro') void this.screens.show(introPage())
+      if (this.screens.pageId !== 'intro') void this.screens.show(introPage(this.intro))
       return
     }
     if (this.view.name === 'intro') this.view = { name: 'inbox' }
@@ -191,7 +204,7 @@ export class Glasses {
         else if (input.kind === 'SWIPE_DOWN') this.step(view.card.chat.id, 1)
         else if (input.kind === 'SWIPE_UP') this.step(view.card.chat.id, -1)
         else if (input.kind === 'DOUBLE') this.toInbox()
-        else if (input.kind === 'LONG_START') this.startDictation(view.card, 'card', 'hold')
+        else if (input.kind === 'LONG_START' && this.dictation) this.startDictation(view.card, 'card', 'hold')
         else if (input.kind === 'MENU' && (input.itemId === MENU_MUTE || input.itemId === MENU_SNOOZE)) {
           const chatId = view.card.chat.id
           const mute = input.itemId === MENU_MUTE
@@ -202,7 +215,7 @@ export class Glasses {
         break
       case 'replies':
         if (input.kind === 'DOUBLE') this.showCard(view.card)
-        else if (input.kind === 'LONG_START') this.startDictation(view.card, 'replies', 'hold')
+        else if (input.kind === 'LONG_START' && this.dictation) this.startDictation(view.card, 'replies', 'hold')
         else if (input.kind === 'LIST_SELECT') {
           const reply = view.replies[input.index]
           if (reply?.kind === 'dictate') this.startDictation(view.card, 'replies', 'tap')
@@ -467,7 +480,7 @@ export class Glasses {
 
   private showReplies(card: Card): void {
     this.leave()
-    const replies = buildReplies(card.suggestions)
+    const replies = buildReplies(card.suggestions, this.dictation)
     this.view = { name: 'replies', card, replies }
     void this.screens.show(repliesPage(card, replies))
   }
