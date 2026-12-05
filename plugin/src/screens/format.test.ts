@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { InboxChat } from '../net'
 import {
   INTRO_TEXT,
+  INTRO_TEXT_HOSTED,
   LIST_MAX_ITEMS,
   ROW_MAX_BYTES,
   ROW_MAX_CHARS,
@@ -118,6 +119,7 @@ describe('header and footer', () => {
       'Unofficial Telegram client · uses the Telegram API',
     ])
     expect(INTRO_TEXT).not.toContain('✓')
+    expect(INTRO_TEXT_HOSTED.split('\n').slice(0, 2)).toEqual(INTRO_TEXT.split('\n').slice(0, 2))
   })
 })
 

@@ -60,7 +60,7 @@ G2 glasses ──BLE── Even Realities app (WebView: TapBack plugin, Vite + T
 
 **Path to launch on Even Hub.**
 1. **Now:** an Even Hub plugin plus a one-command self-hosted backend (`scripts/run-local.sh`), for technical users and teams who run their own servers.
-2. **Next:** an optional hosted backend, one isolated instance per user (their own encrypted session, no shared message store), as a paid subscription for people who won't self-host. The plugin stays free.
+2. **Now, for everyone else:** the Even Hub build talks to one hosted server, tapback.cls9.com, where each user signs in to their own Telegram from the phone screen (their own encrypted session, no message store; see "Hosted mode" below and the [privacy policy](https://tapback.cls9.com/privacy)). Dictation is off there.
 3. **Then:** Slack and Discord through the same card and reply engine (both are in the same track's app list), so one glanceable inbox covers a person's work chats.
 
 **Why it can ship.** It follows Telegram's API terms by design (own api_id, "unofficial" naming, read receipts honoured, sponsored messages shown, no outside AI on Telegram data), so it can be listed without depending on rules being loosened later.
@@ -74,7 +74,7 @@ G2 glasses ──BLE── Even Realities app (WebView: TapBack plugin, Vite + T
 ## Privacy and Telegram's terms
 
 - **No Telegram data goes to any AI service.** Reply suggestions come from published regex rules ([`backend/tapback/rules.py`](backend/tapback/rules.py)); the digest ranks by metadata and shows each post's own first line. Voice notes show as `[voice 0:14]` and are never transcribed; only your own dictated replies go to speech-to-text. Translate uses Telegram's own translation, which is Telegram's service: Telegram translates on its own servers, and no text goes to any other service.
-- **Self-hosted.** The backend runs on your machine. The Telegram session is stored only encrypted (AES-256-GCM), with the key in a separate file.
+- **Self-hosted or hosted.** Self-hosted, the backend runs on your machine and the Telegram session is stored only encrypted (AES-256-GCM), with the key in a separate file. The Even Hub build uses the hosted server at tapback.cls9.com instead: each account's session is encrypted with its own key derived from a server key kept apart from the data, and the server's operator could technically decrypt it, as the [privacy policy](https://tapback.cls9.com/privacy) says. Run your own server if you'd rather not trust ours.
 - **No message storage.** Message text stays in memory; the database holds only picked chat ids, hashed device tokens and mute timers. Logs never contain message text.
 - **Read receipts honoured, every send undoable.** Replies go only to chats you picked, or to a chat that came through by breakthrough, at most 10 a minute. The server checks breakthrough on Telegram itself and never takes the glasses' word for it.
 - **Sponsored messages** are fetched as Telegram requires, cached for 5 minutes and reported as viewed only when shown. The glasses can't open links, so the button label is shown as plain text.
@@ -115,6 +115,22 @@ A packaged plugin (`tapback.ehpk`, built with `npm run pack`) is attached to the
 In the simulator the plugin reaches the backend at `localhost`. On a phone, `localhost` is the phone, so the backend needs an HTTPS address the phone can reach. **Don't expose it over plain HTTP**: the device token, messages and audio would cross the network unencrypted. Put it behind TLS, for example `tailscale serve 8787` on a tailnet your phone is on, or a reverse proxy such as Caddy on a VPS, and add that `https://` and `wss://` origin to the `network` whitelist in `plugin/app.json`.
 
 The device token is as powerful as the backend itself, so pair only your own phone. **Log out & wipe** on the phone screen ends the Telegram session (`auth.logOut`), deletes the encrypted session and forgets every paired device.
+
+### Hosted mode (one server, many users)
+
+The same backend can run as one public server where each user signs in to their own Telegram from the phone screen (phone, code, then the two-step verification password if set). There is no terminal login and no pairing code, and dictation is off.
+
+```bash
+cd backend
+TAPBACK_ENV=~/.config/tapback/tapback.env .venv/bin/python -m tapback serve --hosted   # or TAPBACK_HOSTED=1
+```
+
+- `TAPBACK_DATA_DIR` (default `TAPBACK_SECRETS/hosted`) holds the account registry and one directory per account (its settings database and its encrypted session).
+- `TAPBACK_MASTER_KEY_FILE` (default `TAPBACK_SECRETS/master.key`, created on first start) is the 32-byte key each account's session key is derived from (HKDF-SHA256 per account, AES-256-GCM). Back it up and keep it out of the data directory.
+- `TAPBACK_MAX_ACCOUNTS` (default 50) caps the number of accounts. Sign-in is limited to 5 starts an hour per client IP and 50 a day in total. `X-Forwarded-For` is trusted only from 127.0.0.1, so run nginx on the same machine.
+- Each account gets its own Telegram client, which starts on first use and stops after 15 idle minutes. **Log out & delete my data** ends that account's Telegram session and deletes its directory and devices. Other accounts and the server keep running.
+
+Build the matching plugin with `npm run pack:hosted` (it uses `plugin/app.hosted.json` and bakes in `https://tapback.cls9.com`).
 
 ## What existed before Nov 23
 

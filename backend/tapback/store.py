@@ -46,6 +46,10 @@ class Store:
             """
         )
 
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
     # settings ---------------------------------------------------------------------------
     def settings(self) -> Settings:
         with self._lock:

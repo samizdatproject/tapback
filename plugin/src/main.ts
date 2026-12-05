@@ -10,12 +10,14 @@ import {
   wsUrl,
   type ServerMsg,
 } from './net'
+import { HOSTED_URL } from './hosted'
 import { Glasses } from './screens'
+import { INTRO_TEXT_HOSTED } from './screens/format'
 import { ScreenManager } from './screens/manager'
 import { createStore } from './state'
 import { KEY_BACKEND, KEY_TOKEN, load, save, useBridgeStorage } from './storage'
 
-const store = createStore({ token: null, base: DEFAULT_BACKEND, link: 'offline', inbox: null, notice: '' })
+const store = createStore({ token: null, base: HOSTED_URL ?? DEFAULT_BACKEND, link: 'offline', inbox: null, notice: '' })
 let link: Link | null = null
 let glasses: Glasses | null = null
 
@@ -38,7 +40,11 @@ const onServer: { [K in ServerMsg['type']]: (msg: Extract<ServerMsg, { type: K }
   },
 }
 
-const SIGNED_OUT = 'The server signed this device out. Pair again.'
+const SIGNED_OUT = HOSTED_URL ? 'The server signed this phone out. Sign in again.' : 'The server signed this device out. Pair again.'
+const NOT_PAIRED = HOSTED_URL ? "You're signed out. Sign in again." : 'This device is no longer paired. Pair again.'
+const LOGGED_OUT = HOSTED_URL
+  ? 'Logged out. Your Telegram session and TapBack data were deleted from the server.'
+  : 'Logged out. The server has stopped; run tapback login to use it again.'
 
 function startLink(): void {
   link?.stop()
@@ -68,7 +74,7 @@ async function authed<T>(call: (base: string, token: string) => Promise<T>): Pro
     return await call(base, token)
   } catch (err) {
     if (err instanceof HttpError && err.status === 401) {
-      await unpair('This device is no longer paired. Pair again.')
+      await unpair(NOT_PAIRED)
     }
     throw err
   }
@@ -76,6 +82,7 @@ async function authed<T>(call: (base: string, token: string) => Promise<T>): Pro
 
 function onInput(input: Input): void {
   if (input.kind === 'EXIT') link?.stop()
+  if (input.kind === 'FG_ENTER') link?.wake() // back in front, maybe after the phone slept
   glasses?.input(input)
 }
 
@@ -94,7 +101,7 @@ mountCompanion(document.querySelector<HTMLElement>('#app')!, store, {
   async logout() {
     try {
       await authed(api.logout)
-      await unpair('Logged out. The server has stopped; run tapback login to use it again.')
+      await unpair(LOGGED_OUT)
     } catch (err) {
       // 502: Telegram's logout failed, but the server still wiped its session and devices.
       if (err instanceof HttpError && err.status === 502) await unpair(err.message)
@@ -111,19 +118,34 @@ mountCompanion(document.querySelector<HTMLElement>('#app')!, store, {
     glasses?.refresh()
     link?.send({ type: 'open_inbox' })
   },
-})
+  ...(HOSTED_URL ? { signin: hostedSignIn(HOSTED_URL) } : {}),
+}, HOSTED_URL)
+
+function hostedSignIn(base: string) {
+  return {
+    start: (phone: string) => api.signinStart(base, phone),
+    code: (loginId: string, code: string) => api.signinCode(base, loginId, code),
+    password: (loginId: string, password: string) => api.signinPassword(base, loginId, password),
+    async done(token: string) {
+      await save(KEY_TOKEN, token)
+      store.set({ token, base, inbox: null, notice: 'Signed in. Pick the chats for your glasses.' })
+      startLink()
+    },
+  }
+}
 
 const bridge = await connectBridge(onInput)
 useBridgeStorage(bridge)
 const [token, base] = await Promise.all([load(KEY_TOKEN), load(KEY_BACKEND)])
-store.set({ token, base: base ?? DEFAULT_BACKEND })
+store.set({ token, base: HOSTED_URL ?? base ?? DEFAULT_BACKEND }) // the hosted build only ever talks to its server
 
 if (bridge) {
   const b = bridge
   glasses = new Glasses(new ScreenManager(b, notice => store.set({ notice })), {
     send: msg => link?.send(msg) ?? false,
-    sendAudio: pcm => link?.sendBinary(pcm) ?? false,
+    sendAudio: pcm => (HOSTED_URL ? false : (link?.sendBinary(pcm) ?? false)),
     async mic(on) {
+      if (HOSTED_URL) return false // no microphone permission in the hosted build, and no dictation
       if (!on) return b.audioControl(false).catch(() => false)
       // Glasses mic first; the phone mic if the glasses can't (or in some hosts).
       for (const source of [AudioInputSource.Glasses, AudioInputSource.Phone]) {
@@ -138,7 +160,7 @@ if (bridge) {
       }
       return false
     },
-  })
+  }, HOSTED_URL ? { dictation: false, intro: INTRO_TEXT_HOSTED } : {})
   const g = glasses
   g.render(store.get())
   store.subscribe(s => g.render(s))
@@ -146,6 +168,11 @@ if (bridge) {
   store.set({ notice: 'No glasses connected: phone screen only.' })
 }
 startLink()
+// After Android suspends the WebView, the socket can be dead with the next retry far off.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') link?.wake()
+})
+window.addEventListener('online', () => link?.wake())
 window.addEventListener('beforeunload', () => {
   glasses?.input({ kind: 'EXIT' }) // turns the mic off if a dictation is running
   link?.stop()

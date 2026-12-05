@@ -37,6 +37,9 @@ SNOOZE_MINUTES = {30, 60}
 RESULT_TTL_S = 600
 MAX_PICKED = 50
 BREAKTHROUGH_GRANT_S = 900  # a breakthrough chat stays reachable this long after the server checked it
+NO_DICTATION = {"type": "error", "code": "no_dictation", "human": "Dictation is off on this server"}
+LOGOUT_UNCONFIRMED = ("Local data is wiped, but Telegram didn't confirm the logout. "
+                      "End the session in Telegram: Settings > Devices > TapBack.")
 
 
 class Telegram(Protocol):
@@ -65,8 +68,8 @@ class PickedBody(BaseModel):
 class Hub:
     """State shared by every glasses connection: sockets, the send limit and send results."""
 
-    def __init__(self, tg: Telegram, store: Store, transcribe: Transcriber):
-        self.tg, self.store, self.transcribe = tg, store, transcribe
+    def __init__(self, tg: Telegram, store: Store, transcribe: Transcriber | None):
+        self.tg, self.store, self.transcribe = tg, store, transcribe  # transcribe None: dictation is off
         self.sockets: set[WebSocket] = set()
         self.sends: deque[float] = deque()  # across all devices and reconnects
         self.results: dict[str, tuple[float, asyncio.Future]] = {}
@@ -141,8 +144,14 @@ class Session:
         self.tasks: set[asyncio.Task] = set()
         self.current: dict = {}
         self.unmark: set[str] = set()  # chats whose card was opened while marked unread (Later)
+        self.told_no_dictation = False
 
     async def audio(self, chunk: bytes) -> None:
+        if self.hub.transcribe is None:  # never buffered; said once per connection, not per frame
+            if not self.told_no_dictation:
+                self.told_no_dictation = True
+                await self.ws.send_text(json.dumps({**NO_DICTATION, "for": "audio_frame"}))
+            return
         self.recorder.add(chunk)
 
     async def reply(self, msg: dict) -> None:
@@ -218,6 +227,9 @@ class Session:
                 await self.hub.tg.mark_read(cid, msg["maxId"])
                 log.info("digest done: marked a channel read")
                 await self.hub.broadcast()
+        elif kind in ("audio_begin", "audio_end", "audio_cancel") and self.hub.transcribe is None:
+            if kind != "audio_cancel":
+                await self.reply(dict(NO_DICTATION))
         elif kind == "audio_begin":
             self.dictation_id = str(msg.get("id") or "")[:64]
             self.recorder.begin()
@@ -346,96 +358,122 @@ class Session:
         return {"type": "sent", "clientMsgId": client_id, "ok": True, "at": datetime.now().strftime("%H:%M")}
 
 
-def create_app(tg: Telegram, store: Store, transcribe: Transcriber = stt.transcribe) -> FastAPI:
-    app = FastAPI(title="TapBack backend", docs_url=None, redoc_url=None, openapi_url=None)
+class Tenant:
+    """One Telegram account with its own store and hub. Self-host mode has exactly one."""
+
+    def __init__(self, hub: Hub, account_id: str = ""):
+        self.hub, self.account_id = hub, account_id
+
+    @property
+    def tg(self) -> Telegram:
+        return self.hub.tg
+
+    @property
+    def store(self) -> Store:
+        return self.hub.store
+
+
+class TenantUnavailable(Exception):
+    """The account exists, but its Telegram client can't start right now (try again later)."""
+
+
+class Tenants(Protocol):
+    async def resolve(self, token: str | None) -> Tenant | None: ...
+    def released(self, tenant: Tenant) -> None: ...
+
+
+class SelfHosted:
+    """Self-host mode: one Telegram account, devices paired with the printed code."""
+
+    def __init__(self, hub: Hub):
+        self.tenant = Tenant(hub)
+
+    async def resolve(self, token: str | None) -> Tenant | None:
+        return self.tenant if self.tenant.store.is_device(token) else None
+
+    def released(self, tenant: Tenant) -> None:
+        pass
+
+
+async def close_sockets(hub: Hub) -> None:
+    for ws in list(hub.sockets):
+        try:
+            await ws.close(code=4401)
+        except Exception:
+            pass
+    hub.sockets.clear()
+
+
+def base_app(tenants: Tenants, mode: str, lifespan=None) -> tuple[FastAPI, Callable[..., Awaitable[Tenant]]]:
+    """The endpoints both modes share. Every one resolves its tenant from the device token,
+    so a request only ever sees the Telegram account that token belongs to."""
+    app = FastAPI(title="TapBack backend", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     # The plugin runs in a WebView whose origin differs per platform; access is
     # controlled by the device token, not by origin, and no cookies are used.
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST", "PUT"],
                        allow_headers=["Authorization", "Content-Type"])
-    hub = Hub(tg, store, transcribe)
-    app.state.hub = hub
-    app.state.shutdown = None  # set by serve.py so a logout also stops the server
 
-    def device(authorization: str | None = Header(default=None)) -> None:
+    async def device(authorization: str | None = Header(default=None)) -> Tenant:
         token = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
-        if not store.is_device(token):
+        try:
+            tenant = await tenants.resolve(token)
+        except TenantUnavailable:
+            raise HTTPException(status_code=503, detail="Can't reach Telegram right now. Try again in a minute.")
+        if tenant is None:
             raise HTTPException(status_code=401, detail="not paired")
+        return tenant
 
     @app.get("/healthz")
     async def healthz() -> dict:
-        return {"ok": True, "tagline": TAGLINE}
+        return {"ok": True, "tagline": TAGLINE, "mode": mode}
 
-    @app.post("/pair")
-    async def pair(body: PairBody) -> dict:
-        token = store.redeem_pairing_code(body.code)
-        if token is None:
-            raise HTTPException(status_code=401, detail="wrong or expired code")
-        log.info("device paired")
-        return {"token": token}
+    @app.get("/chats")
+    async def chats(t: Tenant = Depends(device)) -> dict:
+        return {"chats": await t.tg.chats(t.store.picked(), t.store.settings())}
 
-    @app.get("/chats", dependencies=[Depends(device)])
-    async def chats() -> dict:
-        return {"chats": await tg.chats(store.picked(), store.settings())}
+    @app.get("/settings")
+    async def get_settings(t: Tenant = Depends(device)) -> dict:
+        return t.store.settings().to_json()
 
-    @app.get("/settings", dependencies=[Depends(device)])
-    async def get_settings() -> dict:
-        return store.settings().to_json()
-
-    @app.put("/settings", dependencies=[Depends(device)])
-    async def put_settings(body: dict) -> dict:
+    @app.put("/settings")
+    async def put_settings(body: dict, t: Tenant = Depends(device)) -> dict:
         try:
             prefs = Settings.from_json(body)
         except SettingsError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
-        store.set_settings(prefs)
-        await hub.broadcast()
+        t.store.set_settings(prefs)
+        await t.hub.broadcast()
         return {"ok": True, **prefs.to_json()}
 
-    @app.put("/picked", dependencies=[Depends(device)])
-    async def put_picked(body: PickedBody) -> dict:
-        known = {c["id"] for c in await tg.chats([])}
+    @app.put("/picked")
+    async def put_picked(body: PickedBody, t: Tenant = Depends(device)) -> dict:
+        known = {c["id"] for c in await t.tg.chats([])}
         picked = [c for c in dict.fromkeys(body.chatIds) if c in known]
         if len(picked) > MAX_PICKED:
             raise HTTPException(status_code=400, detail=f"Pick at most {MAX_PICKED} chats")
-        store.set_picked(picked)
-        await hub.broadcast()
+        t.store.set_picked(picked)
+        await t.hub.broadcast()
         return {"ok": True, "picked": len(picked)}
-
-    @app.post("/logout", dependencies=[Depends(device)])
-    async def logout() -> dict:
-        """Log out & wipe: ends the Telegram session, deletes it, forgets every paired device."""
-        try:
-            telegram_ok = await tg.log_out()
-        except Exception as exc:
-            log.warning("telegram logout failed: %s", type(exc).__name__)
-            telegram_ok = False
-        store.forget_devices()
-        store.set_picked([])
-        log.info("wiped local session and devices (telegram logout %s)", "ok" if telegram_ok else "FAILED")
-        for ws in list(hub.sockets):
-            try:
-                await ws.close(code=4401)
-            except Exception:
-                pass
-        hub.sockets.clear()
-        if app.state.shutdown is not None:
-            app.state.shutdown()
-        if not telegram_ok:
-            raise HTTPException(status_code=502, detail=(
-                "Local data is wiped, but Telegram didn't confirm the logout. "
-                "End the session in Telegram: Settings > Devices > TapBack."))
-        return {"ok": True}
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
         await ws.accept()
         session: Session | None = None
+        tenant: Tenant | None = None
         try:
             hello = json.loads(await asyncio.wait_for(ws.receive_text(), HELLO_TIMEOUT_S))
-            if not isinstance(hello, dict) or hello.get("type") != "hello" or not store.is_device(hello.get("token")):
+            ok = isinstance(hello, dict) and hello.get("type") == "hello" and isinstance(hello.get("token"), str)
+            try:
+                tenant = await tenants.resolve(hello["token"]) if ok else None
+            except TenantUnavailable:
+                await ws.send_text(json.dumps({"type": "error", "code": "unavailable", "human": "Can't reach Telegram. Retrying…"}))
+                await ws.close(code=1013)  # try again later: the plugin reconnects with backoff
+                return
+            if tenant is None:
                 await ws.send_text(json.dumps({"type": "error", "code": "unpaired", "human": "Pair again on your phone"}))
                 await ws.close(code=4401)
                 return
+            hub = tenant.hub
             hub.sockets.add(ws)
             session = Session(hub, ws)
             await ws.send_text(json.dumps(await hub.inbox()))
@@ -460,8 +498,46 @@ def create_app(tg: Telegram, store: Store, transcribe: Transcriber = stt.transcr
         except (WebSocketDisconnect, asyncio.TimeoutError, json.JSONDecodeError):
             pass
         finally:
-            hub.sockets.discard(ws)
+            if tenant is not None:
+                tenant.hub.sockets.discard(ws)
+                tenants.released(tenant)
             if session is not None:
                 session.close()
+
+    return app, device
+
+
+def create_app(tg: Telegram, store: Store, transcribe: Transcriber | None = stt.transcribe) -> FastAPI:
+    """Self-host mode: one Telegram account, devices paired with the code the backend prints."""
+    hub = Hub(tg, store, transcribe)
+    app, device = base_app(SelfHosted(hub), "self")
+    app.state.hub = hub
+    app.state.shutdown = None  # set by serve.py so a logout also stops the server
+
+    @app.post("/pair")
+    async def pair(body: PairBody) -> dict:
+        token = store.redeem_pairing_code(body.code)
+        if token is None:
+            raise HTTPException(status_code=401, detail="wrong or expired code")
+        log.info("device paired")
+        return {"token": token}
+
+    @app.post("/logout", dependencies=[Depends(device)])
+    async def logout() -> dict:
+        """Log out & wipe: ends the Telegram session, deletes it, forgets every paired device."""
+        try:
+            telegram_ok = await tg.log_out()
+        except Exception as exc:
+            log.warning("telegram logout failed: %s", type(exc).__name__)
+            telegram_ok = False
+        store.forget_devices()
+        store.set_picked([])
+        log.info("wiped local session and devices (telegram logout %s)", "ok" if telegram_ok else "FAILED")
+        await close_sockets(hub)
+        if app.state.shutdown is not None:
+            app.state.shutdown()
+        if not telegram_ok:
+            raise HTTPException(status_code=502, detail=LOGOUT_UNCONFIRMED)
+        return {"ok": True}
 
     return app

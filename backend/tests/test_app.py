@@ -150,6 +150,8 @@ def test_healthz_has_tagline(env):
     client, *_ = env
     body = client.get("/healthz").json()
     assert body["ok"] and "unofficial" in body["tagline"].lower() and "Telegram API" in body["tagline"]
+    assert body["mode"] == "self"
+    assert client.post("/signin/start", json={"phone": "+447700900123"}).status_code == 404  # hosted mode only
 
 
 def test_wrong_code_and_missing_token_rejected(env):

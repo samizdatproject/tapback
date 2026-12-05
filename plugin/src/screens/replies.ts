@@ -10,8 +10,8 @@ export type Reply =
 
 const REACTION_LABEL = /^react:\s*thumbs up$/i
 
-/** Server suggestions → list items, ending with "Dictate…" (tap to start, tap to stop). */
-export function buildReplies(suggestions: string[]): Reply[] {
+/** Server suggestions → list items, ending with "Dictate…" (tap to start, tap to stop) unless `dictation` is off. */
+export function buildReplies(suggestions: string[], dictation = true): Reply[] {
   const seen = new Set<string>()
   const out: Reply[] = []
   for (const raw of suggestions) {
@@ -21,6 +21,7 @@ export function buildReplies(suggestions: string[]): Reply[] {
     const label = fit(text, ROW_MAX_CHARS, ROW_MAX_BYTES)
     out.push(REACTION_LABEL.test(text) ? { kind: 'reaction', label, reaction: '👍' } : { kind: 'text', label, text })
   }
+  if (!dictation) return out.slice(0, LIST_MAX_ITEMS)
   return [...out.slice(0, LIST_MAX_ITEMS - 1), { kind: 'dictate', label: 'Dictate…' }]
 }
 

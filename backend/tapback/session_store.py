@@ -2,6 +2,9 @@
 
 The key lives in a separate file (mode 600) next to the session. Losing either file
 means logging in again; it never means a readable session on disk.
+
+Hosted mode keeps one session per account, each under its own key derived from a master
+key with HKDF-SHA256 (info = the account id), so no per-account key file exists.
 """
 
 from __future__ import annotations
@@ -10,7 +13,9 @@ import os
 import secrets
 from pathlib import Path
 
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 _AAD = b"tapback-session-v1"
 
@@ -37,18 +42,34 @@ def _key(key_file: Path, create: bool) -> bytes:
     return key
 
 
-def save(session_file: Path, key_file: Path, session_string: str) -> None:
-    key = _key(key_file, create=True)
+def derive_key(master: bytes, info: str) -> bytes:
+    """A 32-byte key for one purpose (an account id), derived from the master key."""
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info.encode()).derive(master)
+
+
+def master_key(key_file: Path) -> bytes:
+    """The hosted master key; created (mode 600) on first use."""
+    return _key(key_file, create=True)
+
+
+def encrypt_to(session_file: Path, key: bytes, session_string: str) -> None:
     nonce = secrets.token_bytes(12)
     _write_private(session_file, nonce + AESGCM(key).encrypt(nonce, session_string.encode(), _AAD))
+
+
+def decrypt_from(session_file: Path, key: bytes) -> str:
+    blob = session_file.read_bytes()
+    return AESGCM(key).decrypt(blob[:12], blob[12:], _AAD).decode()
+
+
+def save(session_file: Path, key_file: Path, session_string: str) -> None:
+    encrypt_to(session_file, _key(key_file, create=True), session_string)
 
 
 def load(session_file: Path, key_file: Path) -> str:
     if not session_file.is_file():
         raise SystemExit(f"No session at {session_file}. Run: python -m tapback login")
-    blob = session_file.read_bytes()
-    key = _key(key_file, create=False)
-    return AESGCM(key).decrypt(blob[:12], blob[12:], _AAD).decode()
+    return decrypt_from(session_file, _key(key_file, create=False))
 
 
 def wipe(session_file: Path, key_file: Path) -> None:

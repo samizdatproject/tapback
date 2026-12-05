@@ -5,6 +5,13 @@ TG_API_ID         your own api_id from my.telegram.org
 TG_API_HASH       your own api_hash
 TAPBACK_SECRETS   directory for the encrypted session and its key.
                   Default: the env file's directory.
+
+Hosted mode (one public server, many users who sign in from the phone screen):
+TAPBACK_HOSTED           1 to run hosted (same as `serve --hosted`)
+TAPBACK_DATA_DIR         account registry and per-account data. Default: TAPBACK_SECRETS/hosted
+TAPBACK_MASTER_KEY_FILE  32-byte master key; per-account session keys are derived from it.
+                         Default: TAPBACK_SECRETS/master.key (keep it outside the data dir)
+TAPBACK_MAX_ACCOUNTS     account cap. Default: 50
 """
 
 from __future__ import annotations
@@ -32,6 +39,10 @@ class Config:
     api_id: int
     api_hash: str
     secrets_dir: Path
+    hosted: bool = False
+    data_dir: Path | None = None
+    master_key_file: Path | None = None
+    max_accounts: int = 50
 
     @property
     def session_file(self) -> Path:
@@ -55,4 +66,12 @@ def load() -> Config:
         )
 
     secrets_dir = Path(values.get("TAPBACK_SECRETS") or env_path.parent).expanduser()
-    return Config(api_id=int(values["TG_API_ID"]), api_hash=values["TG_API_HASH"], secrets_dir=secrets_dir)
+    return Config(
+        api_id=int(values["TG_API_ID"]),
+        api_hash=values["TG_API_HASH"],
+        secrets_dir=secrets_dir,
+        hosted=values.get("TAPBACK_HOSTED", "").strip().lower() in ("1", "true", "yes"),
+        data_dir=Path(values.get("TAPBACK_DATA_DIR") or secrets_dir / "hosted").expanduser(),
+        master_key_file=Path(values.get("TAPBACK_MASTER_KEY_FILE") or secrets_dir / "master.key").expanduser(),
+        max_accounts=int(values.get("TAPBACK_MAX_ACCOUNTS") or 50),
+    )
