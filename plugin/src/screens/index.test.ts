@@ -566,8 +566,8 @@ describe('Glasses in the hosted build', () => {
     expect(texts.at(-1)).toEqual(['body', expect.stringContaining("Can't reach the TapBack server")])
   })
 
-  it('an unanswered open checks the connection, and a long status fits the header', () => {
-    const wake = vi.fn()
+  it('an unanswered open starts a fresh connection, and a long status fits the header', () => {
+    const reconnect = vi.fn()
     const long = 'A chat with a very long title that would never fit on one header line'
     const pages: Page[] = []
     const texts: [string, string][] = []
@@ -579,11 +579,11 @@ describe('Glasses in the hosted build', () => {
       setText: (name: string, content: string) => texts.push([name, content]),
       exit: vi.fn(),
     } as unknown as ScreenManager
-    const g = new Glasses(screens, { send: () => true, sendAudio: () => true, mic: async () => true, wake })
+    const g = new Glasses(screens, { send: () => true, sendAudio: () => true, mic: async () => true, reconnect })
     g.render(state([{ ...chat('a', 1), title: long }]))
     g.input({ kind: 'LIST_SELECT', index: 0 })
     vi.advanceTimersByTime(15_000)
-    expect(wake).toHaveBeenCalledTimes(1)
+    expect(reconnect).toHaveBeenCalledTimes(1)
     const hdr = texts.filter(([n]) => n === 'hdr').map(([, t]) => t)
     expect(hdr.some(t => t.startsWith("Couldn't open A chat") && t.endsWith('…'))).toBe(true)
   })

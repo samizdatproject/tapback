@@ -475,6 +475,11 @@ export class Link {
     }
   }
 
+  /** A request went unanswered: replace the socket now (same token, backoff reset). */
+  reconnect(): void {
+    if (this.running) this.reconnectNow()
+  }
+
   private reconnectNow(): void {
     this.close()
     this.attempt = 0

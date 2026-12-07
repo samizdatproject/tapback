@@ -9,6 +9,9 @@ const SEMI = new Set('frt()[]{}-"/')
 // c, e, o or s still fits.
 const MEDIUM = new Set('abdghnpquvxy')
 const WIDE = new Set('mw')
+// Cyrillic, also measured: 52 of о, е or а fit in 45 units' room, ж and ш wrap at about 43–45
+// and Ж at about 36, so the wide letters and the capitals count more.
+const WIDE_CYRILLIC = new Set('жшщюмыфЖШЩЮМЫФ')
 const WIDEST = new Set('MW@%')
 
 export function charWidth(ch: string): number {
@@ -20,6 +23,8 @@ export function charWidth(ch: string): number {
   if (/[A-Z0-9]/.test(ch)) return 1.2
   const cp = ch.codePointAt(0) ?? 0
   if (cp < 0x80) return 1
+  if (WIDE_CYRILLIC.has(ch)) return ch === ch.toLowerCase() ? 1.4 : 1.6
+  if (cp >= 0x0410 && cp <= 0x042f) return 1.3 // Cyrillic capitals
   if (cp <= 0x04ff) return 1.15 // Latin-1, extended Latin, Greek, Cyrillic
   if (cp === 0x2026) return 1 // …
   if (cp >= 0x2500 && cp <= 0x25ff) return 1.4 // box drawing, blocks, shapes

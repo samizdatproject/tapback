@@ -30,6 +30,12 @@ describe('wrapText', () => {
     expect(lines.map(l => l.length)).toEqual([52, 52, 26])
   })
 
+  it('keeps runs of wide Cyrillic off the edge (the simulator wrapped 43 "ж" and 36 "Ж")', () => {
+    expect(textWidth('ж'.repeat(43))).toBeGreaterThan(56)
+    expect(textWidth('Ж'.repeat(36))).toBeGreaterThan(56)
+    expect(textWidth('о'.repeat(45))).toBeLessThanOrEqual(LINE_UNITS)
+  })
+
   it('keeps a run of wider letters off the edge (the simulator wrapped 52 "x")', () => {
     expect(wrapText('x'.repeat(130), LINE_UNITS).every(l => l.length < 52)).toBe(true)
   })

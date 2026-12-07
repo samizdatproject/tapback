@@ -64,8 +64,12 @@ export interface GlassesIO {
   sendAudio(pcm: Uint8Array): boolean
   /** Microphone on/off; resolves false if it could not be switched on. */
   mic(on: boolean): Promise<boolean>
-  /** A request went unanswered: check that the connection is still alive, reconnect if not. */
-  wake?(): void
+  /**
+   * A request went unanswered: the socket may be dead (a locked phone sends no wake-up), so start a
+   * fresh one now rather than let the next tap wait on it too. Safe for sends: the server answers a
+   * retried clientMsgId from its cache, across connections.
+   */
+  reconnect?(): void
 }
 
 /** Build options: the hosted build has no dictation and its own intro text. */
@@ -355,7 +359,7 @@ export class Glasses {
     const timer = setTimeout(() => {
       this.pending = null
       this.openFailed(failed)
-      this.io.wake?.()
+      this.io.reconnect?.()
     }, timeoutMs)
     this.pending = { for: msg.type, chatId, title: waiting, timer }
     this.status(waiting)
@@ -407,7 +411,7 @@ export class Glasses {
     const timer = setTimeout(() => {
       this.translating = null
       this.flash("Couldn't translate: no answer")
-      this.io.wake?.()
+      this.io.reconnect?.()
     }, TRANSLATE_TIMEOUT_MS)
     this.translating = { card, timer }
     this.status('Translating…')
@@ -544,7 +548,7 @@ export class Glasses {
     } else if (phase.phase === 'cancelled') {
       this.later(() => this.showReplies(view.card))
     } else if (phase.phase === 'failed') {
-      this.io.wake?.()
+      this.io.reconnect?.()
     }
     this.screens.setText('msg', sendingText(view.ctx, phase))
   }

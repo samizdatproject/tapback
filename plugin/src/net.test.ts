@@ -240,6 +240,20 @@ describe('Link and a revoked device', () => {
     link.stop()
   })
 
+  it('reconnect replaces the socket at once, and does nothing once stopped', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const link = new Link('ws://x/ws', 'tok', { message: () => {}, status: () => {}, unpaired: () => {} })
+    link.start()
+    const first = FakeSocket.last
+    link.reconnect()
+    expect(FakeSocket.last).not.toBe(first)
+    link.stop()
+    const last = FakeSocket.last
+    link.reconnect()
+    expect(FakeSocket.last).toBe(last)
+  })
+
   it('wake does nothing once stopped', () => {
     vi.useFakeTimers()
     vi.stubGlobal('WebSocket', FakeSocket)

@@ -141,7 +141,7 @@ function attachGlasses(b: EvenAppBridge): void {
   glasses = new Glasses(new ScreenManager(b, notice => store.set({ notice })), {
     send: msg => link?.send(msg) ?? false,
     sendAudio: pcm => (HOSTED_URL ? false : (link?.sendBinary(pcm) ?? false)),
-    wake: () => link?.wake(),
+    reconnect: () => link?.reconnect(),
     async mic(on) {
       if (HOSTED_URL) return false // no microphone permission in the hosted build, and no dictation
       if (!on) return b.audioControl(false).catch(() => false)
