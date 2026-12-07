@@ -27,7 +27,11 @@ You sign in to Telegram on the phone screen; your session is kept encrypted on t
 tapback.cls9.com. Log out & delete my data removes everything. Not affiliated with Telegram or Even Realities.
 
 ## Release notes (en)
-Telegram on your glasses: see only the chats you pick and reply in two taps. Sign in to Telegram on the phone screen.
+0.3.0: Telegram on your glasses: see only the chats you pick and reply in two taps. Sign in to Telegram on the phone screen.
+
+0.3.1 (only if 0.3.0 is rejected; see plugin/store/REVIEW-CHECKLIST-0.3.1.md):
+Long messages and emoji no longer overflow a card and block swiping. A server that can't be reached now says so
+on the glasses. Sign-in survives switching to Telegram to read the code.
 
 ## Permissions
 - network: reaches only tapback.cls9.com (HTTPS and secure WebSocket) for your picked chats' unread messages,
