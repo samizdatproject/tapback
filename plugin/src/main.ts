@@ -1,4 +1,4 @@
-import { AudioInputSource } from '@evenrealities/even_hub_sdk'
+import { AudioInputSource, type EvenAppBridge } from '@evenrealities/even_hub_sdk'
 import { connectBridge, type Input } from './bridge'
 import { mountCompanion } from './companion'
 import {
@@ -15,7 +15,7 @@ import { Glasses } from './screens'
 import { INTRO_TEXT_HOSTED } from './screens/format'
 import { ScreenManager } from './screens/manager'
 import { createStore } from './state'
-import { KEY_BACKEND, KEY_TOKEN, load, save, useBridgeStorage } from './storage'
+import { KEY_BACKEND, KEY_SIGNIN, KEY_TOKEN, load, save, useBridgeStorage } from './storage'
 
 const store = createStore({ token: null, base: HOSTED_URL ?? DEFAULT_BACKEND, link: 'offline', inbox: null, notice: '' })
 let link: Link | null = null
@@ -39,6 +39,8 @@ const onServer: { [K in ServerMsg['type']]: (msg: Extract<ServerMsg, { type: K }
     glasses?.onError(err)
   },
 }
+
+const LATE_BRIDGE_MS = 30_000
 
 const SIGNED_OUT = HOSTED_URL ? 'The server signed this phone out. Sign in again.' : 'The server signed this device out. Pair again.'
 const NOT_PAIRED = HOSTED_URL ? "You're signed out. Sign in again." : 'This device is no longer paired. Pair again.'
@@ -82,18 +84,18 @@ async function authed<T>(call: (base: string, token: string) => Promise<T>): Pro
 
 function onInput(input: Input): void {
   if (input.kind === 'EXIT') link?.stop()
-  if (input.kind === 'FG_ENTER') link?.wake() // back in front, maybe after the phone slept
+  else if (input.kind === 'FG_ENTER') link?.wake() // back in front, maybe after the phone slept
   glasses?.input(input)
 }
 
-mountCompanion(document.querySelector<HTMLElement>('#app')!, store, {
+const companion = mountCompanion(document.querySelector<HTMLElement>('#app')!, store, {
   async pair(baseInput, code) {
     const base = normaliseBase(baseInput)
     const { token } = await api.pair(base, code)
     if (!token) throw new Error('The server sent no token.')
     await save(KEY_BACKEND, base)
     await save(KEY_TOKEN, token)
-    store.set({ token, base, inbox: null, notice: 'Paired.' })
+    store.set({ token, base, inbox: null, link: 'connecting', notice: 'Paired.' })
     startLink()
   },
   unpair: () => unpair('Unpaired. This device no longer has a token.'),
@@ -126,24 +128,20 @@ function hostedSignIn(base: string) {
     start: (phone: string) => api.signinStart(base, phone),
     code: (loginId: string, code: string) => api.signinCode(base, loginId, code),
     password: (loginId: string, password: string) => api.signinPassword(base, loginId, password),
+    keep: (saved: string | null) => void save(KEY_SIGNIN, saved),
     async done(token: string) {
       await save(KEY_TOKEN, token)
-      store.set({ token, base, inbox: null, notice: 'Signed in. Pick the chats for your glasses.' })
+      store.set({ token, base, inbox: null, link: 'connecting', notice: 'Signed in. Pick the chats for your glasses.' })
       startLink()
     },
   }
 }
 
-const bridge = await connectBridge(onInput)
-useBridgeStorage(bridge)
-const [token, base] = await Promise.all([load(KEY_TOKEN), load(KEY_BACKEND)])
-store.set({ token, base: HOSTED_URL ?? base ?? DEFAULT_BACKEND }) // the hosted build only ever talks to its server
-
-if (bridge) {
-  const b = bridge
+function attachGlasses(b: EvenAppBridge): void {
   glasses = new Glasses(new ScreenManager(b, notice => store.set({ notice })), {
     send: msg => link?.send(msg) ?? false,
     sendAudio: pcm => (HOSTED_URL ? false : (link?.sendBinary(pcm) ?? false)),
+    wake: () => link?.wake(),
     async mic(on) {
       if (HOSTED_URL) return false // no microphone permission in the hosted build, and no dictation
       if (!on) return b.audioControl(false).catch(() => false)
@@ -164,10 +162,38 @@ if (bridge) {
   const g = glasses
   g.render(store.get())
   store.subscribe(s => g.render(s))
+}
+
+async function loadSaved(): Promise<void> {
+  const [token, base, signin] = await Promise.all([load(KEY_TOKEN), load(KEY_BACKEND), load(KEY_SIGNIN)])
+  if (store.get().token) return // paired or signed in meanwhile: that is newer
+  store.set({ token, base: HOSTED_URL ?? base ?? DEFAULT_BACKEND }) // the hosted build only ever talks to its server
+  if (!token && HOSTED_URL) companion.restoreSignIn(signin)
+}
+
+const bridge = await connectBridge(onInput)
+useBridgeStorage(bridge)
+await loadSaved()
+startLink() // first, so the glasses' first page already says "Connecting…"
+
+if (bridge) {
+  attachGlasses(bridge)
 } else {
   store.set({ notice: 'No glasses connected: phone screen only.' })
+  // A slow start (phone locked, WebView in the background) can bring the host after the first
+  // wait: keep listening, and draw on the glasses as soon as it is there.
+  void connectBridge(onInput, LATE_BRIDGE_MS).then(async late => {
+    if (!late || glasses) return
+    console.log('[tapback] Even host arrived late')
+    useBridgeStorage(late)
+    const { token } = store.get()
+    if (token) await save(KEY_TOKEN, token) // saved to the page's storage only so far
+    else await loadSaved() // the token may live only in the Even app's storage
+    if (store.get().token && !link) startLink()
+    attachGlasses(late)
+    store.set({ notice: '' })
+  })
 }
-startLink()
 // After Android suspends the WebView, the socket can be dead with the next retry far off.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') link?.wake()

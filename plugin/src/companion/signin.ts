@@ -85,3 +85,29 @@ export async function submitStep(step: SignInStep, value: string, api: SignInApi
     return stay(message)
   }
 }
+
+// A sign-in waiting for its code or password survives a WebView reload: reading the code means
+// switching to the Telegram app, and the phone may drop TapBack's page meanwhile. Only the login
+// id and the step are kept, never the phone number, the code or the password, and only for as
+// long as the server keeps the sign-in (5 minutes from the phone step).
+export const KEEP_SIGNIN_MS = 280_000
+
+/** What to store for `step`, or null to forget it (back at the phone number). */
+export function keptStep(step: SignInStep, until: number): string | null {
+  return step.step === 'phone' ? null : JSON.stringify({ step: step.step, loginId: step.loginId, until })
+}
+
+/** The stored sign-in, if it is still valid at `now`. */
+export function restoredStep(raw: string | null, now: number): { step: SignInStep; until: number } | null {
+  if (!raw) return null
+  try {
+    const v: unknown = JSON.parse(raw)
+    if (typeof v !== 'object' || v === null) return null
+    const { step, loginId, until } = v as Record<string, unknown>
+    if ((step !== 'code' && step !== 'password') || typeof loginId !== 'string' || !loginId) return null
+    if (typeof until !== 'number' || until <= now || until > now + KEEP_SIGNIN_MS) return null
+    return { step: { step, loginId }, until }
+  } catch {
+    return null
+  }
+}

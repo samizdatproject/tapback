@@ -1,7 +1,7 @@
 import { HttpError, type Chat, type ChatKind } from '../net'
 import type { State, Store } from '../state'
 import { el, message } from './dom'
-import { stepText, submitStep, type SignInApi, type SignInStep } from './signin'
+import { KEEP_SIGNIN_MS, keptStep, restoredStep, stepText, submitStep, type SignInApi, type SignInStep } from './signin'
 import { triageSection, type TriageActions } from './triage'
 import './style.css'
 
@@ -12,8 +12,16 @@ export interface CompanionActions extends TriageActions {
   logout(): Promise<void>
   loadChats(): Promise<Chat[]>
   savePicked(chatIds: string[]): Promise<void>
-  /** Hosted build only: Telegram sign-in, and what to do with the device token it ends with. */
-  signin?: SignInApi & { done(token: string): Promise<void> }
+  /**
+   * Hosted build only: Telegram sign-in, what to do with the device token it ends with, and where
+   * to keep a sign-in in progress (`keptStep` output; null forgets it).
+   */
+  signin?: SignInApi & { done(token: string): Promise<void>; keep?(saved: string | null): void }
+}
+
+export interface Companion {
+  /** Picks up a sign-in kept from before a WebView reload (the stored `keptStep` string). */
+  restoreSignIn(saved: string | null): void
 }
 
 /** Phone-screen privacy summary. Hosted: the session lives on the TapBack server, not the user's own. */
@@ -53,7 +61,12 @@ const LINK_LABEL = { online: 'Online', connecting: 'Connecting…', offline: 'Of
  * The phone screen: pairing (hosted: Telegram sign-in), chat picker, status. Chat titles only
  * ever go in via textContent. `hosted` is the hosted server's URL, or null in the self-host build.
  */
-export function mountCompanion(root: HTMLElement, store: Store, actions: CompanionActions, hosted: string | null = null): void {
+export function mountCompanion(
+  root: HTMLElement,
+  store: Store,
+  actions: CompanionActions,
+  hosted: string | null = null,
+): Companion {
   const status = el('p', { className: 'status', role: 'status' })
   const chip = el('span', { className: 'chip' })
 
@@ -89,6 +102,7 @@ export function mountCompanion(root: HTMLElement, store: Store, actions: Compani
 
   // Sign-in form (hosted). The inputs are plain fields whose values only go to the server.
   let step: SignInStep = { step: 'phone' }
+  let stepUntil = 0 // when the server forgets the sign-in in progress
   const phoneInput = el('input', { type: 'tel', id: 'phone', autocomplete: 'tel', placeholder: '+44 7700 900123' })
   const loginCodeInput = el('input', {
     type: 'text',
@@ -116,8 +130,10 @@ export function mountCompanion(root: HTMLElement, store: Store, actions: Compani
     fields.password,
     el('div', { className: 'row start' }, signInButton, restartButton),
   )
-  function showStep(next: SignInStep): void {
+  function showStep(next: SignInStep, keep = true): void {
+    if (next.step === 'code' && (step.step !== 'code' || step.loginId !== next.loginId)) stepUntil = Date.now() + KEEP_SIGNIN_MS
     step = next
+    if (keep) actions.signin?.keep?.(keptStep(step, stepUntil))
     const text = stepText(step)
     signInHint.textContent = text.hint
     signInButton.textContent = text.button
@@ -128,7 +144,7 @@ export function mountCompanion(root: HTMLElement, store: Store, actions: Compani
     loginCodeInput.value = ''
     passwordInput.value = ''
   }
-  showStep(step)
+  showStep(step, false)
 
   // Paired view
   const pairedWith = el('p', { className: 'hint' })
@@ -164,8 +180,13 @@ export function mountCompanion(root: HTMLElement, store: Store, actions: Compani
     el('ul', { className: 'privacy' }, ...privacyLines(hosted).map(line => el('li', {}, line))),
   )
   if (hosted) {
-    const policy = el('a', { href: `${hosted}/privacy`, target: '_blank', rel: 'noopener' }, 'Privacy policy')
-    privacy.append(el('p', { className: 'hint' }, policy))
+    // Plain text, not links: in the Even app a link may do nothing or replace TapBack's own page.
+    const host = new URL(hosted).host
+    privacy.append(
+      el('p', { className: 'hint' }, 'Privacy policy: ', el('span', { className: 'url' }, `${host}/privacy`)),
+      el('p', { className: 'hint' }, 'Terms of use: ', el('span', { className: 'url' }, `${host}/terms`)),
+      el('p', { className: 'hint' }, 'Questions or deletion requests: ', el('span', { className: 'url' }, 'samizdatproject@proton.me')),
+    )
     unpairButton.hidden = true // the account lives on the server; logging out is how to leave
   }
 
@@ -341,4 +362,15 @@ export function mountCompanion(root: HTMLElement, store: Store, actions: Compani
 
   store.subscribe(render)
   render(store.get())
+
+  return {
+    restoreSignIn(saved) {
+      const kept = restoredStep(saved, Date.now())
+      if (!kept || !actions.signin || store.get().token || step.step !== 'phone') return // never over a sign-in in progress
+      step = kept.step // keeps stepUntil from the first phone step, as the server does
+      stepUntil = kept.until
+      showStep(kept.step, false)
+      say('Finish signing in where you left off.')
+    },
+  }
 }

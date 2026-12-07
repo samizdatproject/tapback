@@ -5,6 +5,8 @@ import type { EvenAppBridge } from '@evenrealities/even_hub_sdk'
 
 export const KEY_TOKEN = 'tapback.token'
 export const KEY_BACKEND = 'tapback.backend'
+/** Hosted: a sign-in waiting for its code or password (login id and step only). */
+export const KEY_SIGNIN = 'tapback.signin'
 
 let bridge: EvenAppBridge | null = null
 
