@@ -75,7 +75,7 @@ describe('SendFlow', () => {
   it('a retry after a timeout reuses the id, so a slow first send is not sent twice', () => {
     const { flow, sent, last } = setup()
     flow.start()
-    vi.advanceTimersByTime(2000 + 8000)
+    vi.advanceTimersByTime(2000 + 20_000)
     expect(last().phase).toBe('failed')
     flow.retry()
     vi.advanceTimersByTime(2000)
@@ -95,10 +95,10 @@ describe('SendFlow', () => {
     expect(ids).toEqual(['n1', 'n2'])
   })
 
-  it('times out after 8 s without an answer and does not resend', () => {
+  it('times out after 20 s without an answer and does not resend', () => {
     const { flow, sent, last } = setup()
     flow.start()
-    vi.advanceTimersByTime(2000 + 7999)
+    vi.advanceTimersByTime(2000 + 19_999)
     expect(last()).toEqual({ phase: 'sending' })
     vi.advanceTimersByTime(1)
     expect(last().phase).toBe('failed')

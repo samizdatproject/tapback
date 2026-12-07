@@ -1,5 +1,5 @@
 import type { Card } from '../net'
-import { LIST_MAX_ITEMS, ROW_MAX_BYTES, ROW_MAX_CHARS, fit } from './format'
+import { LIST_MAX_ITEMS, ROW_MAX_BYTES, ROW_MAX_CHARS, ROW_UNITS, fitRow } from './format'
 import { BODY, FOOTER, HEADER, type Page } from './manager'
 import { LINE_UNITS, fitWidth } from './text'
 
@@ -18,7 +18,7 @@ export function buildReplies(suggestions: string[], dictation = true): Reply[] {
     const text = raw.replace(/\s+/g, ' ').trim()
     if (!text || seen.has(text.toLowerCase())) continue
     seen.add(text.toLowerCase())
-    const label = fit(text, ROW_MAX_CHARS, ROW_MAX_BYTES)
+    const label = fitRow(text, ROW_MAX_CHARS, ROW_MAX_BYTES, ROW_UNITS)
     out.push(REACTION_LABEL.test(text) ? { kind: 'reaction', label, reaction: '👍' } : { kind: 'text', label, text })
   }
   if (!dictation) return out.slice(0, LIST_MAX_ITEMS)
