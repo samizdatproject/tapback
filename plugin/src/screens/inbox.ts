@@ -1,5 +1,5 @@
 import type { State } from '../state'
-import { CONNECTING_TEXT, EMPTY_TEXT, footerText, inboxHeader } from './format'
+import { EMPTY_TEXT, footerText, inboxHeader, waitingText } from './format'
 import { BODY, FOOTER, HEADER, type Page } from './manager'
 
 export const MENU_REFRESH = 1
@@ -17,7 +17,7 @@ export function inboxPage(state: State, rows: string[] | null, stale: boolean): 
   if (rows && rows.length > 0) {
     page.list = { name: 'chats', ...BODY, items: rows }
   } else {
-    texts.push({ name: 'body', ...BODY, content: rows ? EMPTY_TEXT : CONNECTING_TEXT, capture: true })
+    texts.push({ name: 'body', ...BODY, content: rows ? EMPTY_TEXT : waitingText(state.link), capture: true })
   }
   return page
 }

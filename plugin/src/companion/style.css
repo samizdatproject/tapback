@@ -349,3 +349,10 @@ select {
   color: var(--red);
   font-size: 14px;
 }
+
+/* Addresses shown as text: one tap selects the whole address to copy it. */
+.url {
+  user-select: all;
+  -webkit-user-select: all;
+  overflow-wrap: anywhere;
+}

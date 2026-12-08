@@ -37,7 +37,7 @@ export class SendFlow {
   constructor(private readonly opts: SendFlowOptions) {
     this.undoMs = opts.undoMs ?? 2000
     this.tickMs = opts.tickMs ?? 500
-    this.timeoutMs = opts.timeoutMs ?? 8000
+    this.timeoutMs = opts.timeoutMs ?? 20_000 // the server sleeps through flood waits of up to 15 s
     this.state = { phase: 'counting', leftMs: this.undoMs }
   }
 

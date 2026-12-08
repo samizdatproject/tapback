@@ -82,18 +82,35 @@ export function normalise(event: EvenHubEvent): Input | null {
 
 let subscribed = false
 
-/** Resolves with the bridge, or null when there is no Even host (plain browser). */
+const hasHost = () => 'flutter_inappwebview' in window
+
+/** Resolves true once the Even host's channel is in the page, false after `timeoutMs`. */
+function waitForHost(timeoutMs: number, everyMs = 100): Promise<boolean> {
+  if (hasHost()) return Promise.resolve(true)
+  return new Promise(resolve => {
+    const started = Date.now()
+    const timer = setInterval(() => {
+      const found = hasHost()
+      if (!found && Date.now() - started < timeoutMs) return
+      clearInterval(timer)
+      resolve(found)
+    }, everyMs)
+  })
+}
+
+/** Resolves with the bridge, or null when there is no Even host (plain browser) within `timeoutMs`. */
 export async function connectBridge(
   onInput: (input: Input) => void,
   timeoutMs = 3000,
 ): Promise<EvenAppBridge | null> {
+  // The SDK resolves in any browser; only a host (Even App or simulator) provides the Flutter
+  // channel that its calls go through, and on a slow start it can appear a little later.
+  if (!(await waitForHost(timeoutMs))) return null
   const bridge = await Promise.race([
     waitForEvenAppBridge(),
     new Promise<null>(resolve => setTimeout(() => resolve(null), timeoutMs)),
   ])
-  // The SDK resolves in any browser; only a host (Even App or simulator)
-  // provides the Flutter channel that its calls go through.
-  if (!bridge || !('flutter_inappwebview' in window)) return null
+  if (!bridge) return null
   if (subscribed) return bridge
   subscribed = true
   bridge.onEvenHubEvent(event => {

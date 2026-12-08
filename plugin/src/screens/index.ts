@@ -26,15 +26,16 @@ import {
   sponsorInfoPage,
   type DigestPage,
 } from './digest'
-import { LIST_MAX_ITEMS, bodyOf, footerText, inboxHeader, inboxRows, planInbox, type ShownInbox } from './format'
+import { LIST_MAX_ITEMS, bodyOf, footerText, inboxHeader, inboxRows, planInbox, waitingText, type ShownInbox } from './format'
 import { MENU_REFRESH, inboxPage } from './inbox'
 import { introPage } from './intro'
 import type { ScreenManager } from './manager'
 import { neighbour, position } from './nav'
 import { buildReplies, repliesHeader, repliesPage, type Reply } from './replies'
 import { SendFlow, sendingPage, sendingText, type SendPhase, type SendingContext } from './sending'
+import { LINE_UNITS, fitWidth } from './text'
 
-const OPEN_TIMEOUT_MS = 8000
+const OPEN_TIMEOUT_MS = 15_000 // the server sleeps through flood waits of up to 15 s
 const DIGEST_TIMEOUT_MS = 30_000 // the server fetches every channel
 const TRANSLATE_TIMEOUT_MS = 20_000 // the server sleeps through flood waits of up to 15 s
 const CLICK_AFTER_DOUBLE_MS = 300 // a double-tap can trail a stray single tap
@@ -63,6 +64,12 @@ export interface GlassesIO {
   sendAudio(pcm: Uint8Array): boolean
   /** Microphone on/off; resolves false if it could not be switched on. */
   mic(on: boolean): Promise<boolean>
+  /**
+   * A request went unanswered: the socket may be dead (a locked phone sends no wake-up), so start a
+   * fresh one now rather than let the next tap wait on it too. Safe for sends: the server answers a
+   * retried clientMsgId from its cache, across connections.
+   */
+  reconnect?(): void
 }
 
 /** Build options: the hosted build has no dictation and its own intro text. */
@@ -146,11 +153,14 @@ export class Glasses {
       this.shownChats = chats
       this.shownDigest = digest !== null
       void this.screens.show(inboxPage(state, rows, false))
+    } else if (plan === 'same') {
+      this.shownChats = chats // same rows, maybe other chats behind them (titles that differ only by emoji)
     }
     if (state.inbox && state.inbox !== this.lastInbox) this.entry = false
     this.lastInbox = state.inbox
     this.screens.setText('hdr', this.inboxStatus ?? inboxHeader(state.inbox))
     this.screens.setText('ftr', footerText(state.link, this.stale))
+    if (this.shown?.body === 'connecting') this.screens.setText('body', waitingText(state.link))
   }
 
   /** A new pick on the phone: the Inbox list may be rebuilt. */
@@ -311,7 +321,7 @@ export class Glasses {
     } else if (this.view.name === 'dictate' && (err.for === undefined || err.for.startsWith('audio_'))) {
       this.view.dict.fail(err.human)
     } else if ((err.for === 'mute' || err.for === 'snooze' || err.for === 'later') && !p) {
-      this.flash(`Couldn't ${err.for === 'later' ? 'keep it for later' : err.for}: ${err.human}`)
+      this.flash(err.for === 'later' ? `Not kept for later: ${err.human}` : `Couldn't ${err.for}: ${err.human}`)
     } else if (err.for === 'translate' && this.translating) {
       this.clearTranslating()
       this.flash(err.human) // "Telegram couldn't translate this right now" says it already
@@ -349,6 +359,7 @@ export class Glasses {
     const timer = setTimeout(() => {
       this.pending = null
       this.openFailed(failed)
+      this.io.reconnect?.()
     }, timeoutMs)
     this.pending = { for: msg.type, chatId, title: waiting, timer }
     this.status(waiting)
@@ -400,6 +411,7 @@ export class Glasses {
     const timer = setTimeout(() => {
       this.translating = null
       this.flash("Couldn't translate: no answer")
+      this.io.reconnect?.()
     }, TRANSLATE_TIMEOUT_MS)
     this.translating = { card, timer }
     this.status('Translating…')
@@ -535,6 +547,8 @@ export class Glasses {
       this.later(() => (next ? this.open(next) : this.toInbox()))
     } else if (phase.phase === 'cancelled') {
       this.later(() => this.showReplies(view.card))
+    } else if (phase.phase === 'failed') {
+      this.io.reconnect?.()
     }
     this.screens.setText('msg', sendingText(view.ctx, phase))
   }
@@ -542,8 +556,10 @@ export class Glasses {
   // ---- helpers ----
 
   /** Shows a short status where the current page has room for it. */
-  private status(text: string | null): void {
+  private status(raw: string | null): void {
     const view = this.view
+    // Headers are one line; a long chat title or server reason would wrap out of the box.
+    const text = raw === null || view.name === 'sending' || view.name === 'dictate' ? raw : fitWidth(raw, LINE_UNITS)
     switch (view.name) {
       case 'inbox':
         this.inboxStatus = text

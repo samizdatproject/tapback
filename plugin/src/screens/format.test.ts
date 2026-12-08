@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { InboxChat } from '../net'
+import { textWidth } from './text'
 import {
   INTRO_TEXT,
   INTRO_TEXT_HOSTED,
   LIST_MAX_ITEMS,
   ROW_MAX_BYTES,
   ROW_MAX_CHARS,
+  ROW_UNITS,
   fit,
+  fitRow,
   footerText,
   headerText,
   inboxHeader,
@@ -140,5 +143,23 @@ describe('planInbox', () => {
   it('does nothing when nothing changed', () => {
     expect(planInbox(list, ['A · 1', 'B'], true)).toBe('same')
     expect(planInbox({ body: 'empty', rows: [] }, [], false)).toBe('same')
+  })
+})
+
+describe('inbox rows by width', () => {
+  const enc = new TextEncoder()
+  it('keeps the count on the row and stays within the byte cap for any mix of letters', () => {
+    for (const title of ['A'.repeat(120), 'ж'.repeat(20) + 'm'.repeat(18), 'W'.repeat(60), 'Привет '.repeat(10)]) {
+      const row = inboxRow({ id: '1', title, kind: 'user', unread: 1500 })
+      expect(row.endsWith(' · 999+')).toBe(true)
+      expect(enc.encode(row).length).toBeLessThanOrEqual(ROW_MAX_BYTES)
+      expect(textWidth(row)).toBeLessThanOrEqual(ROW_UNITS)
+    }
+  })
+
+  it('fitRow leaves short text alone and adds one "…" when it cuts', () => {
+    expect(fitRow('Alice', 55, 63, 50)).toBe('Alice')
+    const cut = fitRow('m'.repeat(60), 55, 63, 20)
+    expect(cut.endsWith('…') && !cut.endsWith('……')).toBe(true)
   })
 })

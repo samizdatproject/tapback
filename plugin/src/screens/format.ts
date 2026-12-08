@@ -1,10 +1,13 @@
 import type { Inbox, InboxChat, LinkStatus, Totals } from '../net'
+import { LINE_UNITS, textWidth } from './text'
 
 // Measured in the simulator: about 10 lines of about 55 proportional
 // characters. List items are capped at 63 UTF-8 bytes by the simulator.
 export const ROW_MAX_CHARS = 55
 export const ROW_MAX_BYTES = 63
 export const LIST_MAX_ITEMS = 20
+/** Width units of a list row: list items start further in than text lines. */
+export const ROW_UNITS = LINE_UNITS - 2
 
 const encoder = new TextEncoder()
 const bytes = (s: string) => encoder.encode(s).length
@@ -24,6 +27,18 @@ export function fit(text: string, maxChars: number, maxBytes = Infinity): string
   return out.join('').trimEnd() + '…'
 }
 
+/** Like `fit`, and also within `units` of width, in one pass so the "…" never breaks a limit. */
+export function fitRow(text: string, maxChars: number, maxBytes: number, units: number): string {
+  const ok = (s: string) => Array.from(s).length <= maxChars && bytes(s) <= maxBytes && textWidth(s) <= units
+  if (ok(text)) return text
+  const chars = Array.from(text)
+  for (let n = chars.length - 1; n > 0; n--) {
+    const cut = chars.slice(0, n).join('').trimEnd() + '…'
+    if (ok(cut)) return cut
+  }
+  return '…'
+}
+
 /**
  * "+" marks a chat that isn't picked but broke through (plain ASCII: the G2 font
  * drops many glyphs), then the flag; "later" marks a chat kept unread for later.
@@ -36,7 +51,8 @@ export function inboxRow(chat: InboxChat): string {
   const title = chat.title.replace(/\s+/g, ' ').trim() || 'Untitled chat'
   const extra = prefix + suffix
   const room = { chars: ROW_MAX_CHARS - Array.from(extra).length, bytes: ROW_MAX_BYTES - bytes(extra) }
-  return prefix + fit(title, room.chars, room.bytes) + suffix
+  // Also by width: a title of wide letters would otherwise push the count off the row.
+  return prefix + fitRow(title, room.chars, room.bytes, ROW_UNITS - textWidth(extra)) + suffix
 }
 
 export function inboxRows(chats: InboxChat[]): string[] {
@@ -86,8 +102,15 @@ export const INTRO_TEXT_HOSTED = [
   'Double-tap to exit',
 ].join('\n')
 
-export const EMPTY_TEXT = 'No chats picked yet. Pick them on your phone screen.'
+export const EMPTY_TEXT =
+  'No chats to show. Pick chats on your phone screen. Muted and snoozed chats come back when their time is up.'
 export const CONNECTING_TEXT = 'Connecting to your TapBack server…'
+export const OFFLINE_TEXT = "Can't reach the TapBack server. Retrying… Check that your phone is online."
+
+/** The Inbox body before the first inbox arrives: never a spinner without an explanation. */
+export function waitingText(link: LinkStatus): string {
+  return link === 'offline' ? OFFLINE_TEXT : CONNECTING_TEXT
+}
 
 export type InboxBody = 'connecting' | 'empty' | 'list'
 export interface ShownInbox {

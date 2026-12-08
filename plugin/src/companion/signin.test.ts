@@ -1,7 +1,18 @@
 import { describe, expect, it, vi } from 'vitest'
 import { HttpError, type SignInResult } from '../net'
 import { privacyLines } from './index'
-import { cleanCode, cleanPhone, codeError, phoneError, stepText, submitStep, type SignInApi } from './signin'
+import {
+  KEEP_SIGNIN_MS,
+  cleanCode,
+  cleanPhone,
+  codeError,
+  keptStep,
+  phoneError,
+  restoredStep,
+  stepText,
+  submitStep,
+  type SignInApi,
+} from './signin'
 
 function fakeApi(over: Partial<SignInApi> = {}) {
   const calls: string[][] = []
@@ -103,5 +114,25 @@ describe('phone-screen privacy text', () => {
 
   it('self-host keeps the original text', () => {
     expect(privacyLines(null)).toContain("Dictation audio goes only to your own server's speech-to-text.")
+  })
+})
+
+describe('a sign-in kept across a WebView reload', () => {
+  it('keeps only the step and login id, and forgets it at the phone step', () => {
+    const saved = keptStep({ step: 'code', loginId: 'L1' }, 1000 + KEEP_SIGNIN_MS)
+    expect(JSON.parse(saved!)).toEqual({ step: 'code', loginId: 'L1', until: 1000 + KEEP_SIGNIN_MS })
+    expect(keptStep({ step: 'phone' }, 5)).toBeNull()
+  })
+
+  it('restores it only while the server still has it', () => {
+    const saved = keptStep({ step: 'password', loginId: 'L2' }, 1000 + KEEP_SIGNIN_MS)
+    expect(restoredStep(saved, 2000)).toEqual({ step: { step: 'password', loginId: 'L2' }, until: 1000 + KEEP_SIGNIN_MS })
+    expect(restoredStep(saved, 1000 + KEEP_SIGNIN_MS)).toBeNull()
+  })
+
+  it('ignores anything malformed or from the future', () => {
+    for (const raw of [null, '', 'nope', '[]', '{"step":"phone","loginId":"L","until":9}', '{"step":"code","loginId":"","until":9}'])
+      expect(restoredStep(raw, 1)).toBeNull()
+    expect(restoredStep(JSON.stringify({ step: 'code', loginId: 'L', until: 10 * KEEP_SIGNIN_MS }), 0)).toBeNull()
   })
 })

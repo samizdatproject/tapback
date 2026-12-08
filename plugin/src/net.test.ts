@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Link, backoffDelay, normaliseBase, parseServerMsg, wsUrl } from './net'
+import { HttpError, Link, api, backoffDelay, normaliseBase, parseServerMsg, wsUrl } from './net'
 
 describe('backoffDelay', () => {
   it('doubles from 1 s and caps at 30 s', () => {
@@ -108,6 +108,67 @@ describe('parse day-5 fields', () => {
   })
 })
 
+describe('glasses text from the server', () => {
+  it('drops emoji and invisible marks from titles, names and messages', () => {
+    const card = parseServerMsg(
+      JSON.stringify({
+        type: 'card',
+        chat: { id: 1, title: '🚀 Launch\u200f', kind: 'group' },
+        msgs: [
+          { id: 1, sender: 'Dana 🌸', time: '14:01', text: 'ship it 🎉', mine: false },
+          { id: 2, sender: 'Sam', time: '14:02', text: '🎉🎉', mine: false },
+          { id: 3, sender: 'Sam', time: '14:03', text: '', mine: false },
+        ],
+        replyTo: { id: 1, sender: 'Dana 🌸', text: 'ship it 🎉' },
+      }),
+    )
+    expect(card?.type === 'card' && [card.chat.title, card.msgs.map(m => [m.sender, m.text]), card.replyTo]).toEqual([
+      ' Launch',
+      [['Dana ', 'ship it '], ['Sam', '[emoji]'], ['Sam', '']],
+      { id: 1, sender: 'Dana ', text: 'ship it ' },
+    ])
+  })
+})
+
+describe('HTTP requests', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+  const json = (body: unknown, status = 200) =>
+    ({ ok: status < 400, status, statusText: '', json: async () => body }) as unknown as Response
+
+  it('retries a safe call once when the server is unreachable', async () => {
+    vi.useFakeTimers()
+    const fetch = vi.fn().mockRejectedValueOnce(new TypeError('network')).mockResolvedValueOnce(json({ chats: [] }))
+    vi.stubGlobal('fetch', fetch)
+    const out = api.chats('https://x', 't')
+    await vi.advanceTimersByTimeAsync(2000)
+    await expect(out).resolves.toEqual({ chats: [] })
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('never retries a sign-in, and says when the server timed out', async () => {
+    vi.useFakeTimers()
+    const fetch = vi.fn((_url: string, init: RequestInit) =>
+      new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted')))),
+    )
+    vi.stubGlobal('fetch', fetch)
+    const out = api.signinStart('https://x', '+447700900123').catch(e => e)
+    await vi.advanceTimersByTimeAsync(31_000)
+    const err = await out
+    expect(err).toBeInstanceOf(HttpError)
+    expect((err as HttpError).timedOut).toBe(true)
+    expect((err as HttpError).message).toContain("didn't answer in time")
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('turns a page that is not JSON (a captive portal) into a readable error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => JSON.parse('<html>') }))
+    await expect(api.getSettings('https://x', 't')).rejects.toThrow('unexpected answer')
+  })
+})
+
 describe('Link and a revoked device', () => {
   class FakeSocket {
     static OPEN = 1
@@ -179,6 +240,20 @@ describe('Link and a revoked device', () => {
     link.stop()
   })
 
+  it('reconnect replaces the socket at once, and does nothing once stopped', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const link = new Link('ws://x/ws', 'tok', { message: () => {}, status: () => {}, unpaired: () => {} })
+    link.start()
+    const first = FakeSocket.last
+    link.reconnect()
+    expect(FakeSocket.last).not.toBe(first)
+    link.stop()
+    const last = FakeSocket.last
+    link.reconnect()
+    expect(FakeSocket.last).toBe(last)
+  })
+
   it('wake does nothing once stopped', () => {
     vi.useFakeTimers()
     vi.stubGlobal('WebSocket', FakeSocket)
@@ -201,6 +276,36 @@ describe('Link and a revoked device', () => {
     first.onclose?.({ code: 1006 })
     vi.advanceTimersByTime(1000)
     expect(FakeSocket.last).not.toBe(first)
+    link.stop()
+  })
+
+  it('gives up on a socket that never answers and connects again', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const events: string[] = []
+    const link = new Link('ws://x/ws', 't', { message: () => {}, status: s => events.push(s), unpaired: () => {} })
+    link.start()
+    const stuck = FakeSocket.last // never opens
+    vi.advanceTimersByTime(20_000)
+    expect(events).toEqual(['connecting', 'offline'])
+    vi.advanceTimersByTime(1000)
+    expect(FakeSocket.last).not.toBe(stuck)
+    link.stop()
+  })
+
+  it('gives an open socket longer for its first inbox (the server may be starting the account)', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', FakeSocket)
+    const link = new Link('ws://x/ws', 't', { message: () => {}, status: () => {}, unpaired: () => {} })
+    link.start()
+    const ws = FakeSocket.last
+    ws.readyState = 1
+    ws.onopen?.()
+    vi.advanceTimersByTime(30_000)
+    expect(FakeSocket.last).toBe(ws) // past the connect timeout, still waiting
+    vi.advanceTimersByTime(15_000)
+    vi.advanceTimersByTime(1000)
+    expect(FakeSocket.last).not.toBe(ws)
     link.stop()
   })
 })

@@ -157,7 +157,7 @@ describe('Glasses', () => {
     const before = pages.length
     g.render(state([])) // server's inbox without the muted chat
     expect(pages.length).toBe(before + 1)
-    expect(pages.at(-1)?.texts.find(t => t.name === 'body')?.content).toContain('No chats picked')
+    expect(pages.at(-1)?.texts.find(t => t.name === 'body')?.content).toContain('No chats to show')
   })
 
   it('"Later" marks the chat unread, says so, then moves on to the next chat', () => {
@@ -190,7 +190,7 @@ describe('Glasses', () => {
     g.onCard(card('a'))
     g.input({ kind: 'MENU', itemId: 7 })
     g.onError({ code: 'failed', human: "Telegram didn't accept it. Try again.", for: 'later', chatId: 'a' })
-    expect(texts.at(-1)).toEqual(['hdr', "Couldn't keep it for later: Telegram didn't accept it. Try again."])
+    expect(texts.at(-1)).toEqual(['hdr', "Not kept for later: Telegram didn't accept it. Try again."])
     vi.advanceTimersByTime(1000)
     expect(page().id).toBe('card')
     expect(sent.filter(m => m.type === 'open_chat')).toHaveLength(1)
@@ -455,7 +455,7 @@ describe('Glasses card_shown (read only once seen)', () => {
   it('is never sent for a card that was dropped or left before it was drawn', async () => {
     const t = setup()
     t.g.input({ kind: 'LIST_SELECT', index: 0 })
-    vi.advanceTimersByTime(8000) // open timed out
+    vi.advanceTimersByTime(15_000) // open timed out
     t.g.onCard(card('a')) // arrives late: ignored
     t.g.input({ kind: 'LIST_SELECT', index: 1 })
     t.g.onCard(card('b'))
@@ -556,5 +556,35 @@ describe('Glasses in the hosted build', () => {
     expect(t.page().id).toBe('replies')
     expect(t.micCalls).toEqual([])
     expect(t.sent.some(m => m.type === 'audio_begin')).toBe(false)
+  })
+
+  it('explains an unreachable server on the Inbox instead of "Connecting…" forever', () => {
+    const { g, texts, page } = setup()
+    g.render({ ...state([]), inbox: null, link: 'connecting' })
+    expect(page().texts.find(t => t.name === 'body')?.content).toContain('Connecting')
+    g.render({ ...state([]), inbox: null, link: 'offline' })
+    expect(texts.at(-1)).toEqual(['body', expect.stringContaining("Can't reach the TapBack server")])
+  })
+
+  it('an unanswered open starts a fresh connection, and a long status fits the header', () => {
+    const reconnect = vi.fn()
+    const long = 'A chat with a very long title that would never fit on one header line'
+    const pages: Page[] = []
+    const texts: [string, string][] = []
+    const screens = {
+      get pageId() {
+        return pages.at(-1)?.id ?? null
+      },
+      show: (p: Page) => (pages.push(p), Promise.resolve(true)),
+      setText: (name: string, content: string) => texts.push([name, content]),
+      exit: vi.fn(),
+    } as unknown as ScreenManager
+    const g = new Glasses(screens, { send: () => true, sendAudio: () => true, mic: async () => true, reconnect })
+    g.render(state([{ ...chat('a', 1), title: long }]))
+    g.input({ kind: 'LIST_SELECT', index: 0 })
+    vi.advanceTimersByTime(15_000)
+    expect(reconnect).toHaveBeenCalledTimes(1)
+    const hdr = texts.filter(([n]) => n === 'hdr').map(([, t]) => t)
+    expect(hdr.some(t => t.startsWith("Couldn't open A chat") && t.endsWith('…'))).toBe(true)
   })
 })

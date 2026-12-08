@@ -1,3 +1,5 @@
+import { glassesText } from './screens/text'
+
 export const DEFAULT_BACKEND = 'http://localhost:8787'
 
 export type ChatKind = 'user' | 'group' | 'channel'
@@ -137,6 +139,12 @@ export type ClientMsg =
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 
 const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : v == null ? fallback : String(v))
+/** Text the glasses will show (titles, names, messages): emoji and invisible marks dropped. */
+const txt = (v: unknown, fallback = ''): string => {
+  const raw = str(v, fallback)
+  const clean = glassesText(raw)
+  return clean.trim() || !raw.trim() ? clean : '[emoji]'
+}
 const rec = (v: unknown): Record<string, unknown> | null =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null
 
@@ -144,7 +152,7 @@ function parseChat(raw: unknown): InboxChat | null {
   const c = rec(raw)
   if (!c || c.id === undefined || c.id === null) return null
   const kind = c.kind === 'group' || c.kind === 'channel' ? c.kind : 'user'
-  const chat: InboxChat = { id: String(c.id), title: str(c.title), kind, unread: num(c.unread) }
+  const chat: InboxChat = { id: String(c.id), title: glassesText(str(c.title)), kind, unread: num(c.unread) }
   if (c.flag === '!' || c.flag === '★') chat.flag = c.flag
   if (c.later === true) chat.later = true
   if (c.breakthrough === true) chat.breakthrough = true
@@ -156,13 +164,13 @@ function parseCard(msg: Record<string, unknown>): Card | null {
   if (!chat) return null
   const msgs = (Array.isArray(msg.msgs) ? msg.msgs : []).flatMap((raw): CardMsg[] => {
     const m = rec(raw)
-    return m ? [{ id: num(m.id), sender: str(m.sender), time: str(m.time), text: str(m.text), mine: m.mine === true }] : []
+    return m ? [{ id: num(m.id), sender: glassesText(str(m.sender)), time: str(m.time), text: txt(m.text), mine: m.mine === true }] : []
   })
   const r = rec(msg.replyTo)
   return {
     chat: { id: chat.id, title: chat.title, kind: chat.kind },
     msgs,
-    replyTo: r ? { id: num(r.id), sender: str(r.sender), text: str(r.text) } : null,
+    replyTo: r ? { id: num(r.id), sender: glassesText(str(r.sender)), text: txt(r.text) } : null,
     suggestions: Array.isArray(msg.suggestions) ? msg.suggestions.map(s => str(s)).filter(Boolean) : [],
     newCount: num(msg.newCount),
     earlier: num(msg.earlier),
@@ -177,24 +185,24 @@ function parseChannel(raw: unknown): DigestChannel[] {
   return [
     {
       id: String(c.id),
-      title: str(c.title),
+      title: glassesText(str(c.title)),
       newCount: num(c.newCount),
       recent: c.recent === true,
       top: (Array.isArray(c.top) ? c.top : []).flatMap((p): DigestPost[] => {
         const r = rec(p)
-        return r ? [{ id: num(r.id), text: str(r.text), views: num(r.views), reactions: num(r.reactions) }] : []
+        return r ? [{ id: num(r.id), text: txt(r.text), views: num(r.views), reactions: num(r.reactions) }] : []
       }),
       maxId: typeof c.maxId === 'number' && Number.isInteger(c.maxId) ? c.maxId : null,
       sponsored:
         s && s.randomId
           ? {
               randomId: str(s.randomId),
-              label: str(s.label, 'Sponsored'),
-              title: str(s.title),
-              text: str(s.text),
-              button: str(s.button),
-              sponsorInfo: str(s.sponsorInfo),
-              additionalInfo: str(s.additionalInfo),
+              label: glassesText(str(s.label, 'Sponsored')),
+              title: glassesText(str(s.title)),
+              text: glassesText(str(s.text)),
+              button: glassesText(str(s.button)),
+              sponsorInfo: glassesText(str(s.sponsorInfo)),
+              additionalInfo: glassesText(str(s.additionalInfo)),
             }
           : null,
     },
@@ -235,10 +243,11 @@ export function parseServerMsg(data: unknown): ServerMsg | null {
       if (!clientMsgId) return null
       return msg.ok === true
         ? { type: 'sent', clientMsgId, ok: true, at: str(msg.at) }
-        : { type: 'sent', clientMsgId, ok: false, human: str(msg.human, 'Not sent') }
+        : { type: 'sent', clientMsgId, ok: false, human: glassesText(str(msg.human, 'Not sent')) }
     }
     case 'stt':
-      return { type: 'stt', id: str(msg.id), text: str(msg.text).trim(), human: str(msg.human, "Didn't catch that") }
+      // The dictated text is what gets sent, so it stays as transcribed.
+      return { type: 'stt', id: str(msg.id), text: str(msg.text).trim(), human: glassesText(str(msg.human, "Didn't catch that")) }
     case 'digest':
       return { type: 'digest', channels: (Array.isArray(msg.channels) ? msg.channels : []).flatMap(parseChannel) }
     case 'later': {
@@ -249,12 +258,12 @@ export function parseServerMsg(data: unknown): ServerMsg | null {
       const chatId = str(msg.chatId)
       const items = (Array.isArray(msg.items) ? msg.items : []).flatMap(raw => {
         const r = rec(raw)
-        return r && typeof r.id === 'number' && typeof r.text === 'string' ? [{ id: r.id, text: r.text }] : []
+        return r && typeof r.id === 'number' && typeof r.text === 'string' ? [{ id: r.id, text: txt(r.text) }] : []
       })
       return chatId ? { type: 'translation', chatId, items, lang: str(msg.lang) } : null
     }
     case 'error': {
-      const err: ServerError = { code: str(msg.code), human: str(msg.human, 'Server error') }
+      const err: ServerError = { code: str(msg.code), human: glassesText(str(msg.human, 'Server error')) }
       if (typeof msg.for === 'string') err.for = msg.for
       if (msg.chatId != null && msg.chatId !== '') err.chatId = String(msg.chatId)
       return { type: 'error', ...err }
@@ -286,6 +295,8 @@ export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** No answer within the timeout (status 0). */
+    readonly timedOut = false,
   ) {
     super(message)
   }
@@ -294,50 +305,92 @@ export class HttpError extends Error {
 async function request<T>(
   base: string,
   path: string,
-  opts: { method?: string; token?: string; body?: unknown; timeoutMs?: number } = {},
+  opts: { method?: string; token?: string; body?: unknown; timeoutMs?: number; retry?: boolean } = {},
+): Promise<T> {
+  try {
+    return await requestOnce<T>(base, path, opts)
+  } catch (err) {
+    // One more try, only for calls that are safe to repeat, when the server was unreachable or
+    // briefly unavailable (a phone waking up, nginx while the backend restarts). Not on a timeout:
+    // the server may still be working on the first one.
+    if (!opts.retry || !(err instanceof HttpError) || !RETRY_STATUS.has(err.status) || err.timedOut) throw err
+    await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS))
+    return requestOnce<T>(base, path, opts)
+  }
+}
+
+const RETRY_STATUS = new Set([0, 502, 503, 504])
+const RETRY_DELAY_MS = 1500
+const DEFAULT_TIMEOUT_MS = 15_000
+/** Calls that wait on Telegram (a cold account start, dialogs, a flood wait of up to 15 s). */
+const TELEGRAM_TIMEOUT_MS = 30_000
+
+async function requestOnce<T>(
+  base: string,
+  path: string,
+  opts: { method?: string; token?: string; body?: unknown; timeoutMs?: number },
 ): Promise<T> {
   const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 8000)
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    ctrl.abort()
+  }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS)
   const headers: Record<string, string> = {}
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`
-  let res: Response
+  const noAnswer = () =>
+    timedOut
+      ? new HttpError(0, "The TapBack server didn't answer in time. Check your connection and try again.", true)
+      : new HttpError(0, `Can't reach the TapBack server at ${base}. Check your connection and try again.`)
   try {
-    res = await fetch(base + path, {
-      method: opts.method ?? 'GET',
-      headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-      signal: ctrl.signal,
-    })
-  } catch {
-    throw new HttpError(0, `Can't reach the TapBack server at ${base}`)
+    let res: Response
+    try {
+      res = await fetch(base + path, {
+        method: opts.method ?? 'GET',
+        headers,
+        body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+        signal: ctrl.signal,
+      })
+    } catch {
+      throw noAnswer()
+    }
+    if (!res.ok) {
+      // FastAPI puts the reason in `detail`; show it when it is plain text.
+      const detail = await res.json().then(
+        (b: unknown) => (typeof rec(b)?.detail === 'string' ? (rec(b)?.detail as string) : ''),
+        () => '',
+      )
+      throw new HttpError(res.status, detail || `Server said ${res.status} ${res.statusText}`.trim())
+    }
+    try {
+      return (await res.json()) as T // the timeout covers the body too
+    } catch {
+      if (timedOut) throw noAnswer()
+      // e.g. a captive portal's HTML page on hotel or airport Wi-Fi
+      throw new HttpError(0, 'The TapBack server sent an unexpected answer. Check your connection and try again.')
+    }
   } finally {
     clearTimeout(timer)
   }
-  if (!res.ok) {
-    // FastAPI puts the reason in `detail`; show it when it is plain text.
-    const detail = await res.json().then(
-      (b: unknown) => (typeof rec(b)?.detail === 'string' ? (rec(b)?.detail as string) : ''),
-      () => '',
-    )
-    throw new HttpError(res.status, detail || `Server said ${res.status} ${res.statusText}`.trim())
-  }
-  return (await res.json()) as T
 }
 
 export const api = {
   healthz: (base: string) => request<{ ok: boolean; tagline: string }>(base, '/healthz'),
   pair: (base: string, code: string) =>
     request<{ token: string }>(base, '/pair', { method: 'POST', body: { code } }),
-  chats: (base: string, token: string) => request<{ chats: Chat[] }>(base, '/chats', { token }),
+  // GET and PUT here are safe to repeat, so they get one retry; sign-in and logout never do.
+  chats: (base: string, token: string) =>
+    request<{ chats: Chat[] }>(base, '/chats', { token, timeoutMs: TELEGRAM_TIMEOUT_MS, retry: true }),
   putPicked: (base: string, token: string, chatIds: string[]) =>
-    request<{ ok: boolean }>(base, '/picked', { method: 'PUT', token, body: { chatIds } }),
-  getSettings: (base: string, token: string) => request<Settings>(base, '/settings', { token }),
+    request<{ ok: boolean }>(base, '/picked', { method: 'PUT', token, body: { chatIds }, timeoutMs: TELEGRAM_TIMEOUT_MS, retry: true }),
+  getSettings: (base: string, token: string) => request<Settings>(base, '/settings', { token, timeoutMs: TELEGRAM_TIMEOUT_MS, retry: true }),
   /** 400 with a human `detail` when the server rejects a value. */
   putSettings: (base: string, token: string, settings: Settings) =>
-    request<{ ok: boolean } & Settings>(base, '/settings', { method: 'PUT', token, body: settings }),
+    request<{ ok: boolean } & Settings>(base, '/settings', { method: 'PUT', token, body: settings, timeoutMs: TELEGRAM_TIMEOUT_MS, retry: true }),
   /** Signs the server out of Telegram and wipes its session (hosted: this account's session and data). */
-  logout: (base: string, token: string) => request<{ ok: boolean }>(base, '/logout', { method: 'POST', token }),
+  logout: (base: string, token: string) =>
+    request<{ ok: boolean }>(base, '/logout', { method: 'POST', token, timeoutMs: TELEGRAM_TIMEOUT_MS }),
   // Hosted sign-in. Telegram round trips can be slow, and a timed-out start still uses one of the
   // few starts an hour the server allows, so these wait longer than other calls.
   signinStart: (base: string, phone: string) =>
@@ -365,6 +418,10 @@ export interface LinkHandlers {
 
 const CLOSE_UNPAIRED = 4401
 const PROBE_MS = 5000 // after a wake, an open socket must answer within this or it is replaced
+/** A socket must open within this; a hung connect (captive portal, half-open mobile link) can take minutes to fail. */
+const CONNECT_TIMEOUT_MS = 20_000
+/** An open socket must bring its first inbox within this (the server may start the account and wait out a flood wait). */
+const FIRST_REPLY_TIMEOUT_MS = 45_000
 
 /**
  * One live connection to the backend. Every (re)connect sends `hello`, and the
@@ -377,6 +434,7 @@ export class Link {
   private online = false
   private running = false
   private probe: ReturnType<typeof setTimeout> | null = null
+  private watchdog: ReturnType<typeof setTimeout> | null = null
   private gen = 0 // bumps on every socket; stale sockets' events are ignored
 
   constructor(
@@ -417,6 +475,11 @@ export class Link {
     }
   }
 
+  /** A request went unanswered: replace the socket now (same token, backoff reset). */
+  reconnect(): void {
+    if (this.running) this.reconnectNow()
+  }
+
   private reconnectNow(): void {
     this.close()
     this.attempt = 0
@@ -429,8 +492,14 @@ export class Link {
     this.timer = null
     if (this.probe) clearTimeout(this.probe)
     this.probe = null
+    this.clearWatchdog()
     this.ws?.close()
     this.ws = null
+  }
+
+  private clearWatchdog(): void {
+    if (this.watchdog) clearTimeout(this.watchdog)
+    this.watchdog = null
   }
 
   send(msg: ClientMsg): boolean {
@@ -459,8 +528,22 @@ export class Link {
       return
     }
     this.ws = ws
+    // Retry sooner than the OS would give up on a socket that hangs.
+    const arm = (ms: number) => {
+      this.clearWatchdog()
+      this.watchdog = setTimeout(() => {
+        this.watchdog = null
+        if (gen !== this.gen || this.online) return
+        console.log('[tapback] no answer from the server, reconnecting')
+        this.retry(gen)
+        ws.close()
+      }, ms)
+    }
+    arm(CONNECT_TIMEOUT_MS)
     ws.onopen = () => {
-      if (gen === this.gen) this.send({ type: 'hello', token: this.token })
+      if (gen !== this.gen) return
+      arm(FIRST_REPLY_TIMEOUT_MS)
+      this.send({ type: 'hello', token: this.token })
     }
     ws.onmessage = ev => {
       if (gen !== this.gen) return
@@ -472,6 +555,7 @@ export class Link {
       if (msg.type !== 'error' && !this.online) {
         this.online = true
         this.attempt = 0
+        this.clearWatchdog()
         this.on.status('online')
       }
       this.on.message(msg)
@@ -492,6 +576,8 @@ export class Link {
     this.ws = null
     if (this.probe) clearTimeout(this.probe)
     this.probe = null
+    this.clearWatchdog()
+    this.online = false
     this.on.status('offline')
     const delay = backoffDelay(this.attempt++)
     console.log(`[tapback] offline, retrying in ${delay} ms`)

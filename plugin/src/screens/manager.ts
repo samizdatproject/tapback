@@ -9,6 +9,7 @@ import {
   TextContainerUpgrade,
   type EvenAppBridge,
 } from '@evenrealities/even_hub_sdk'
+import { safeSlice } from './text'
 
 export interface TextBox {
   name: string
@@ -89,7 +90,7 @@ export class ScreenManager {
         paddingLength: 4,
         containerID: i + 1,
         containerName: t.name,
-        content: t.content.slice(0, CREATE_TEXT_LIMIT),
+        content: safeSlice(t.content, CREATE_TEXT_LIMIT),
         isEventCapture: !page.list && t.capture ? 1 : 0,
         textColor: t.dim ? 2 : 4,
       })
@@ -133,12 +134,15 @@ export class ScreenManager {
       return this.enqueue(async () => {
         const result = await this.bridge.createStartUpPageContainer(new CreateStartUpPageContainer(spec))
         console.log(`[tapback] createStartUpPageContainer(${page.id}) → ${result}`)
-        if (result !== 0) {
-          this.onProblem(
-            `Glasses page could not be created (code ${result}). In the simulator, restart it and reload.`,
-          )
-        }
-        return result === 0 && gen === this.gen
+        if (result === 0) return gen === this.gen
+        // The host allows one startup page per glasses session, so after a WebView reload the
+        // create fails while the old page is still up: take it over with a rebuild instead.
+        const rebuilt = await this.bridge.rebuildPageContainer(new RebuildPageContainer(spec))
+        console.log(`[tapback] rebuildPageContainer(${page.id}) after a failed create → ${rebuilt}`)
+        if (rebuilt) return gen === this.gen
+        this.created = false // nothing is on the glasses yet: the next page tries a create again
+        this.onProblem(`Glasses page could not be created (code ${result}). Close TapBack and open it again.`)
+        return false
       }).then(Boolean)
     }
     return this.enqueue(async () => {
@@ -178,7 +182,7 @@ export class ScreenManager {
           new TextContainerUpgrade({
             containerID: id,
             containerName: name,
-            content: content.slice(0, UPGRADE_TEXT_LIMIT),
+            content: safeSlice(content, UPGRADE_TEXT_LIMIT),
           }),
         )
       })
