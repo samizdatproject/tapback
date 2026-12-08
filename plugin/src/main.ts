@@ -143,7 +143,9 @@ function attachGlasses(b: EvenAppBridge): void {
     sendAudio: pcm => (HOSTED_URL ? false : (link?.sendBinary(pcm) ?? false)),
     reconnect: () => link?.reconnect(),
     async mic(on) {
-      if (HOSTED_URL) return false // no microphone permission in the hosted build, and no dictation
+      // No microphone permission in the hosted build, and no dictation. The raw env literal (not HOSTED_URL)
+      // lets the bundler drop the audioControl calls below, so the hosted bundle never contains them.
+      if (import.meta.env.VITE_TAPBACK_HOSTED_URL) return false
       if (!on) return b.audioControl(false).catch(() => false)
       // Glasses mic first; the phone mic if the glasses can't (or in some hosts).
       for (const source of [AudioInputSource.Glasses, AudioInputSource.Phone]) {
