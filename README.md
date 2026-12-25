@@ -6,6 +6,8 @@
 
 TapBack shows the Telegram chats you pick, one card at a time, on the G2 display. If you turn it on, a VIP or an @mention from a chat you didn't pick can come through too. You answer with two taps from rule-based reply suggestions, or hold to dictate a reply. A 30-second digest shows the top posts of the channels you follow.
 
+![TapBack on the G2 display: pick chats, read one card, reply with two taps and a 2-second undo, then breakthrough, Later, media labels, translation and the digest](docs/tapback-demo.gif)
+
 Built for the [Heads Up: Even Realities hackathon](https://dorahacks.io/hackathon/even-realities/detail) (Nov 23–29, 2026), track 01 · Messaging & News.
 
 🏅 **Semifinalist**: one of the projects picked for the final pitch round at Demo Day (Dec 3, 2026), out of 400+ builds from about 700 hackers.
