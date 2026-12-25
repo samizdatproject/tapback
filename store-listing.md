@@ -47,6 +47,7 @@ inbox, card, quick replies, undo, sent, digest, breakthrough, later, media label
 for black-background screenshots. These are the docs/screens/ captures with black turned transparent (alpha = green
 level, which is exact for these pure-green images); 7-digest.png was recaptured from the 0.3.1 hosted build.
 The dictation screenshot (6-dictation.png) is not used: the store build has no dictation.
+Optional animated preview: plugin/store/tapback-demo-store.gif (576x288, transparent, 10 scenes, 21 s), if the listing accepts GIFs.
 
 ## Notes for the reviewer
 Sign in with any Telegram account on the phone screen (phone number, then the code Telegram sends, then the
