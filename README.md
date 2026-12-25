@@ -4,7 +4,7 @@
 
 **Telegram triage for Even G2 smart glasses. An unofficial Telegram client that uses the Telegram API.**
 
-TapBack shows the Telegram chats you pick, one card at a time, on the G2 display. If you turn it on, a VIP or an @mention from a chat you didn't pick can come through too. You answer with two taps from rule-based reply suggestions, or hold to dictate a reply. A 30-second digest shows the top posts of the channels you follow.
+TapBack shows the Telegram chats you pick, one card at a time, on the G2 display. If you turn it on, a VIP or an @mention from a chat you didn't pick can come through too. You answer with two taps from rule-based reply suggestions. A 30-second digest shows the top posts of the channels you follow.
 
 ![TapBack on the G2 display: pick chats, read one card, reply with two taps and a 2-second undo, then breakthrough, Later, media labels, translation and the digest](docs/tapback-demo.gif)
 
@@ -24,14 +24,12 @@ Real screens from the Even Hub simulator (576×288), running against a real Tele
 | **Inbox.** The chats you picked. `!` marks a mention or an urgent word, and those come first. `+` marks a chat you didn't pick that came through (opt-in); `· later` marks a chat kept unread for later. | **Card.** The newest 1–3 messages. Shown means read, as Telegram's rules require. Media shows as a label, such as `[voice 0:14]` or `[photo]` followed by the caption. |
 | ![Quick replies from published rules](docs/screens/3-replies.png) | ![Two-second undo before sending](docs/screens/4-undo.png) |
 | **Quick replies.** "Where are you?" gets "On my way"; a meeting time gets "Works for me". Rules, not AI. | **Undo.** Every send waits 2 seconds. Double-tap, or opening the menu, cancels it. |
-| ![Sent, then the next chat](docs/screens/5-sent.png) | ![Dictated reply, transcribed locally](docs/screens/6-dictation.png) |
-| **Sent.** Then the next chat with unread messages opens. | **Hold to talk.** Transcribed by whisper.cpp on your own machine. You confirm before it sends. |
-| ![Digest: top posts by engagement](docs/screens/7-digest.png) | ![Breakthrough: a VIP who isn't picked](docs/screens/8-breakthrough.png) |
-| **Digest.** The top 3 posts per channel by views, reactions and forwards, first line verbatim. Each channel's sponsored message follows on its own page. | **Breakthrough (opt-in).** Dana isn't a picked chat, but she's a VIP, so her message gets through with `+`. @mentions in groups work the same way. |
-| ![Later: kept unread](docs/screens/9-later.png) | ![Media labels](docs/screens/10-media.png) |
-| **Later.** Glanced but can't answer? "Later: keep unread" marks the chat unread in Telegram, so it still looks unread on your phone. | **Media.** Voice notes, photos, files, polls and locations say what they are: `[voice 0:14]`, `[photo] caption`, `[file: Q4-report.pdf]`. |
-| ![Translate, by Telegram](docs/screens/11-translate.png) | |
-| **Translate.** Telegram's own translation, from the card menu. The header says `· translated`; a second Translate shows the original. | |
+| ![Sent, then the next chat](docs/screens/5-sent.png) | ![Digest: top posts by engagement](docs/screens/7-digest.png) |
+| **Sent.** Then the next chat with unread messages opens. | **Digest.** The top 3 posts per channel by views, reactions and forwards, first line verbatim. Each channel's sponsored message follows on its own page. |
+| ![Breakthrough: a VIP who isn't picked](docs/screens/8-breakthrough.png) | ![Later: kept unread](docs/screens/9-later.png) |
+| **Breakthrough (opt-in).** Dana isn't a picked chat, but she's a VIP, so her message gets through with `+`. @mentions in groups work the same way. | **Later.** Glanced but can't answer? "Later: keep unread" marks the chat unread in Telegram, so it still looks unread on your phone. |
+| ![Media labels](docs/screens/10-media.png) | ![Translate, by Telegram](docs/screens/11-translate.png) |
+| **Media.** Voice notes, photos, files, polls and locations say what they are: `[voice 0:14]`, `[photo] caption`, `[file: Q4-report.pdf]`. | **Translate.** Telegram's own translation, from the card menu. The header says `· translated`; a second Translate shows the original. |
 
 ## How it works
 
@@ -50,7 +48,6 @@ G2 glasses ──BLE── Even Realities app (WebView: TapBack plugin, Vite + T
 - **Later.** Glanced but can't answer now? "Later" in the card menu marks the chat unread with Telegram's own "Mark as unread", so it also looks unread on your phone, and the next chat opens (during quiet hours, the inbox). Later chats are listed after unread ones. A picked chat you mark unread on the phone shows as later on the glasses, and opening its card clears the mark. TapBack stores nothing for this; the mark lives in Telegram.
 - **Media.** Voice notes, videos, photos and files show as short labels: `[voice 0:14]`, `[video message 0:09]`, `[photo]` plus the caption, `[file: name.pdf]`, `[poll: question]`. Voice notes are not transcribed.
 - **Translate.** "Translate" in the card menu shows the card again in your language (set on the phone, English by default), with `· translated` in the header. Telegram's own translation does it: the backend sends Telegram only the message ids, and Telegram translates them on its own servers. A second "Translate" shows the original.
-- **Hold to talk.** Dictation goes to whisper.cpp on your own machine. You see the transcript and confirm before anything is sent.
 - **Digest.** The top 3 new posts per picked channel, ranked by views, reactions and forwards, shown verbatim. Telegram's sponsored messages are shown where Telegram returns them.
 - **Your rules.** VIP senders get `★`, your urgent words get `!`, and both come first. Quiet hours turn the glasses into counts only. Reply suggestions you pick most in a chat move to the top there (only counts of your own choices are kept, never message text). Breakthrough (off by default) lets two kinds of chat you didn't pick through while they have unread messages: a private chat with one of your VIPs, and a group that @mentions you. They get `+` and can be opened and answered like picked chats. Channels never come through, and your mutes and snoozes still apply.
 
@@ -70,7 +67,7 @@ G2 glasses ──BLE── Even Realities app (WebView: TapBack plugin, Vite + T
 ### Optional AI, Telegram's way
 
 - **Now:** translation runs on Telegram's own servers, so no message text reaches any outside AI.
-- **Planned, opt-in and part of the hosted plan:** AI only on your own words, for example cleaning up a dictated reply before you confirm it.
+- **Planned, opt-in and part of the hosted plan:** AI only on your own words, for example tidying up a reply before you confirm it.
 - **Only when Telegram's terms allow it:** AI on other people's messages, such as smart replies or summaries. Today the terms require consent from everyone in the chat, so TapBack doesn't do it.
 
 ## Privacy and Telegram's terms
